@@ -559,6 +559,49 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             ..Default::default()
         },
         CatSkinConfig {
+            id: "twinkle".to_string(),
+            name: "星星人".to_string(),
+            emoji: Some("⭐".to_string()),
+            builtin: true,
+            fur_color: "#f5b543".to_string(),
+            fur_secondary_color: Some("#e59b2c".to_string()),
+            outline_color: Some("#5a2a1a".to_string()),
+            leg_line_color: None,
+            pattern: Some("solid".to_string()),
+            mask_color: None,
+            forehead_bridge_color: None,
+            flank_color: None,
+            belly_bib_color: None,
+            stripe_color: None,
+            calico_patch_color: None,
+            ear_outer_color: None,
+            ear_tip_color: None,
+            ear_inner_color: None,
+            ear_tuft_color: None,
+            tail_color: None,
+            tail_tip_color: None,
+            tail_fluffy: Some(false),
+            tail_stripes: Some(false),
+            eye_color_top: "#462012".to_string(),
+            eye_color_bottom: Some("#6b3822".to_string()),
+            pupil_color: Some("#3a190d".to_string()),
+            eye_catchlight: Some(true),
+            eye_rim_color: None,
+            squint_color: Some("#4a2214".to_string()),
+            squint_glow_color: None,
+            nose_color: None,
+            mouth_color: None,
+            blush_color: Some("#e85444".to_string()),
+            whisker_color: None,
+            arm_color: Some("#f5b543".to_string()),
+            paw_color: Some("#f8c456".to_string()),
+            paw_outline_color: Some("#5a2a1a".to_string()),
+            arm_crease_color: None,
+            accent_color: Some("#ffd84d".to_string()),
+            accent_side_color: Some("#d99b1e".to_string()),
+            ..Default::default()
+        },
+        CatSkinConfig {
             id: "naiwa".to_string(),
             name: "奶蛙".to_string(),
             emoji: None,
@@ -605,7 +648,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
 }
 
 pub fn is_non_cat_breed(id: &str) -> bool {
-    matches!(id, "dafeiyu" | "naiwa")
+    matches!(id, "dafeiyu" | "naiwa" | "twinkle")
 }
 
 pub fn load_custom_cats() -> Vec<CatSkinConfig> {

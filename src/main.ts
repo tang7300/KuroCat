@@ -2418,7 +2418,7 @@ function shouldUseGamepadNow(): boolean {
 }
 
 function wants3DNow(): boolean {
-  if (settings.catBreed === 'dafeiyu' || tailPickerOpen || isWin7Ulw || webgl3dUnavailable) {
+  if (settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle' || tailPickerOpen || isWin7Ulw || webgl3dUnavailable) {
     return false;
   }
   // Naiwa is strictly 3D-only (always uses 3D engine even when global renderMode is '2d')
@@ -3179,7 +3179,7 @@ function syncMenuUI(): void {
     if (legacyTreatBtnEl) {
       legacyTreatBtnEl.classList.toggle('hidden', isNonCat);
     }
-    const isDafeiyu = settings.catBreed === 'dafeiyu';
+    const isDafeiyu = settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle';
     const renderModeRowEl = document.getElementById('render-mode-row');
     if (renderModeRowEl) {
       // DaFeiYu is 2D-only and Naiwa is 3D-only — hide render mode switcher for both!

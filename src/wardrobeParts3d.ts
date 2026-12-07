@@ -1281,7 +1281,7 @@ export class CustomParts3DStage {
     this.lastSkin = skin;
     this.syncEyeColors(skin);
 
-    const safeParts: CustomCatParts2D = skin.id === 'dafeiyu' ? {} : parts || {};
+    const safeParts: CustomCatParts2D = skin.id === 'dafeiyu' || skin.id === 'twinkle' ? {} : parts || {};
     this.lastParts = safeParts;
 
     // Cleanly drop textures for removed parts

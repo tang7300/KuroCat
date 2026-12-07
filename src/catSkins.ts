@@ -421,7 +421,7 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
 }
 
 export function isNonCatBreedId(id: string | null | undefined): boolean {
-  return id === 'dafeiyu' || id === 'naiwa';
+  return id === 'dafeiyu' || id === 'naiwa' || id === 'twinkle';
 }
 
 export type PlazaAccessorySlotId = 'headTop' | 'face' | 'neck' | 'headset';
@@ -436,13 +436,13 @@ export function isPlazaAccessorySlotSupportedForBreed(
   breedId: string | null | undefined,
   slot: PlazaAccessorySlotId,
 ): boolean {
-  if (breedId === 'dafeiyu') return false;
+  if (breedId === 'dafeiyu' || breedId === 'twinkle') return false;
   if (breedId === 'naiwa') return slot === 'headTop' || slot === 'face';
   return true;
 }
 
 export function supportsAnyPlazaAccessories(breedId: string | null | undefined): boolean {
-  return breedId !== 'dafeiyu';
+  return breedId !== 'dafeiyu' && breedId !== 'twinkle';
 }
 
 export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
@@ -485,6 +485,16 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     eyeColorTop: '#2563eb',
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
+  },
+  {
+    id: 'twinkle',
+    name: '星星人',
+    emoji: '⭐',
+    builtin: true,
+    furColor: '#f5b543',
+    eyeColorTop: '#462012',
+    accentColor: '#ffd84d',
+    accentSideColor: '#d99b1e',
   },
   {
     id: 'naiwa',

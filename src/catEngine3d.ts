@@ -5476,7 +5476,7 @@ export class KuroCatEngine3D {
   }
 
   public syncPrivacyLabel(): void {
-    const changed = this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu');
+    const changed = this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu' || this.currentSkin?.id === 'twinkle');
     if (changed && (this.privacyMode || this.privacyClose > 0.01)) {
       this.wakeRendering();
     }
@@ -5484,7 +5484,7 @@ export class KuroCatEngine3D {
 
   public setPrivacyMode(active: boolean): void {
     this.privacyMode = active;
-    this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu');
+    this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu' || this.currentSkin?.id === 'twinkle');
     if (active) {
       if (this.isHandoverActive()) this.cancelHandover();
       this.desk.releaseAllKeys();
@@ -8170,7 +8170,7 @@ export class KuroCatEngine3D {
     const mousing = this.isMousing();
     const deskHopY = this.sDeskHop.step(0, dt);
     if (this.privacyClose > 0.01 || this.privacyMode) {
-      this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu');
+      this.desk.syncPrivacyLabel(this.currentSkin?.id === 'dafeiyu' || this.currentSkin?.id === 'twinkle');
     }
     const isNaiwaStanding =
       this.currentSkin?.id === 'naiwa' && this.activeCustomAdapter?.isReady?.() !== false;

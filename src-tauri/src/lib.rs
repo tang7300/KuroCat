@@ -8510,7 +8510,7 @@ fn start_hit_test_loop(
                             _ => "off",
                         };
                         let use_2d =
-                            s.cat_breed == "dafeiyu"
+                            matches!(s.cat_breed.as_str(), "dafeiyu" | "twinkle")
                                 || (s.render_mode == "2d" && s.cat_breed != "naiwa");
                         (
                             s.click_through_locked,
@@ -8734,7 +8734,7 @@ fn start_hit_test_loop(
                     _ => "off",
                 };
                 let use_2d = is_win7_ulw
-                    || s.cat_breed == "dafeiyu"
+                    || matches!(s.cat_breed.as_str(), "dafeiyu" | "twinkle")
                     || (s.render_mode == "2d" && s.cat_breed != "naiwa");
                 (
                     s.click_through_locked,

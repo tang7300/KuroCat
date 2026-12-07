@@ -293,7 +293,7 @@ export function getDefaultCatTagName(
   locale?: string | null,
 ): string {
   const id = (catId || 'black').trim();
-  if (id === 'dafeiyu') return '';
+  if (id === 'dafeiyu' || id === 'twinkle') return '';
   const table = isChineseTagLocale(locale) ? DEFAULT_CAT_TAG_NAMES : DEFAULT_CAT_TAG_NAMES_EN;
   if (Object.prototype.hasOwnProperty.call(table, id)) {
     return table[id];
@@ -312,7 +312,7 @@ export function resolveCatNameTagEntry(
   locale?: string | null,
 ): CatNameTagEntry {
   const id = (catId || 'black').trim();
-  if (id === 'dafeiyu') {
+  if (id === 'dafeiyu' || id === 'twinkle') {
     return { name: '', material: 'silver' };
   }
   const saved =
@@ -343,7 +343,7 @@ export function buildNameTagConfigForCat(opts: {
   locale?: string | null;
 }): CatNameTagConfig {
   const id = (opts.catId || 'black').trim();
-  const isDafeiyu = id === 'dafeiyu';
+  const isDafeiyu = id === 'dafeiyu' || id === 'twinkle';
   const entry = resolveCatNameTagEntry(
     id,
     opts.catNameTags,

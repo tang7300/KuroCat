@@ -114,7 +114,7 @@ export function computeAgentBubbleAnchor(input: AgentBubbleAnchorInput): AgentBu
   const stageH = Math.max(1, input.stageHeight);
   const topMargin = 6;
   const gapAbovePet = Math.max(7, Math.min(12, Math.round(stageH * 0.024)));
-  const isDafeiyu = input.catBreed === 'dafeiyu';
+  const isDafeiyu = input.catBreed === 'dafeiyu' || input.catBreed === 'twinkle';
   const isNaiwa = input.catBreed === 'naiwa';
   const layout = input.keyboardLayout;
   const headwear: AgentBubbleHeadwearTier = input.headwear ?? 'none';

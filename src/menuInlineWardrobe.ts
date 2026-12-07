@@ -171,7 +171,7 @@ function showStatus(el: HTMLElement | null, text: string, kind: 'ok' | 'err' | '
 function getActiveDim(): '2d' | '3d' {
   const breedId = host?.getCatBreed();
   if (breedId === 'naiwa') return '3d';
-  if (breedId === 'dafeiyu') return '2d';
+  if (breedId === 'dafeiyu' || breedId === 'twinkle') return '2d';
   const curImp = (wardrobe.importedSkins || []).find((s) => s.id === breedId);
   if (curImp?.hasSprite2D || curImp?.characterKind === 'sprite_2d') return '2d';
   if (
@@ -697,7 +697,7 @@ function renderImportedSkins(): void {
 
 function renderInlineAccessories(): void {
   const breedId = host?.getCatBreed();
-  noncatGearNoteEl?.classList.toggle('hidden', breedId !== 'dafeiyu');
+  noncatGearNoteEl?.classList.toggle('hidden', breedId !== 'dafeiyu' && breedId !== 'twinkle');
   if (!supportsAnyPlazaAccessories(breedId)) {
     plazaAccSectionEl?.classList.add('hidden');
     adjDockEl?.classList.add('hidden');

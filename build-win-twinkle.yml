@@ -1,0 +1,41 @@
+name: Build Twinkle Windows EXE
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Build KuroCat.exe (Windows x64)
+        run: npm run tauri -- build --no-bundle
+
+      - name: Upload KuroCat.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: KuroCat-twinkle-win64
+          path: src-tauri/target/release/KuroCat.exe
+          retention-days: 7

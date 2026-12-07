@@ -2,6 +2,10 @@ import idleUrl from './assets/dafeiyu/notail_idle.webp';
 import blinkUrl from './assets/dafeiyu/notail_blink.webp';
 import shyUrl from './assets/dafeiyu/notail_shy.webp';
 import happyUrl from './assets/dafeiyu/notail_happy2.webp';
+import twinkleIdleUrl from './assets/twinkle/twinkle_idle.webp';
+import twinkleBlinkUrl from './assets/twinkle/twinkle_blink.webp';
+import twinkleShyUrl from './assets/twinkle/twinkle_shy.webp';
+import twinkleHappyUrl from './assets/twinkle/twinkle_happy.webp';
 
 export interface DaFeiYuLayout {
   logicalW: number;
@@ -119,6 +123,7 @@ interface FloatingParticle {
  * support, and adorable hands-covering-eyes password privacy mode.
  */
 export class DaFeiYuRenderer {
+  private variant: 'dafeiyu' | 'twinkle' = 'dafeiyu';
   private sprites: Record<'idle' | 'blink' | 'shy' | 'happy', HTMLImageElement> | null = null;
   private hairBangsCanvas: HTMLCanvasElement | null = null;
   private hairBangsAttempted = false;
@@ -201,6 +206,32 @@ export class DaFeiYuRenderer {
     // Sprites are lazy-loaded on first render so default cat skins never decode 4 PNGs into RAM.
   }
 
+  public setVariant(v: 'dafeiyu' | 'twinkle'): void {
+    if (this.variant === v) return;
+    this.releaseSprites();
+    this.variant = v;
+    this.tail.heldVks.clear();
+    this.tail.phase = 0;
+    this.ripples.length = 0;
+    this.particles.length = 0;
+  }
+
+  private getShoulderAnchors(g: ReturnType<DaFeiYuRenderer['computeGeom']>): {
+    shL: { x: number; y: number };
+    shR: { x: number; y: number };
+  } {
+    if (this.variant === 'twinkle') {
+      return {
+        shL: g.spritePointToWorld(0.397, 0.694),
+        shR: g.spritePointToWorld(0.665, 0.694),
+      };
+    }
+    return {
+      shL: g.spritePointToWorld(0.39, 0.653),
+      shR: g.spritePointToWorld(0.61, 0.653),
+    };
+  }
+
   private ensureSprites(): Record<'idle' | 'blink' | 'shy' | 'happy', HTMLImageElement> {
     if (!this.sprites) {
       const mk = (src: string) => {
@@ -209,12 +240,21 @@ export class DaFeiYuRenderer {
         img.src = src;
         return img;
       };
-      this.sprites = {
-        idle: mk(idleUrl),
-        blink: mk(blinkUrl),
-        shy: mk(shyUrl),
-        happy: mk(happyUrl),
-      };
+      if (this.variant === 'twinkle') {
+        this.sprites = {
+          idle: mk(twinkleIdleUrl),
+          blink: mk(twinkleBlinkUrl),
+          shy: mk(twinkleShyUrl),
+          happy: mk(twinkleHappyUrl),
+        };
+      } else {
+        this.sprites = {
+          idle: mk(idleUrl),
+          blink: mk(blinkUrl),
+          shy: mk(shyUrl),
+          happy: mk(happyUrl),
+        };
+      }
     }
     return this.sprites;
   }
@@ -263,7 +303,7 @@ export class DaFeiYuRenderer {
   }
 
   public triggerTailPreview(pt: { x: number; y: number }, layout: DaFeiYuLayout): void {
-    if (layout.privacyMode) return;
+    if (layout.privacyMode || this.variant === 'twinkle') return;
     const now = performance.now();
     this.lastKeyGazeAt = now;
     this.lastKeyPtX = pt.x;
@@ -304,7 +344,8 @@ export class DaFeiYuRenderer {
     const mouseBusy = layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 900;
     const isLeftSide = pt.x < layout.kbCenterX - 2;
 
-    if (useTail) {
+    const effectiveTail = this.variant === 'twinkle' ? false : useTail;
+    if (effectiveTail) {
       // Animated ocean-blue whale tail slap onto any configured/smart key!
       this.tail.slapAt = now;
       this.tail.releaseAt = -10000;
@@ -528,7 +569,10 @@ export class DaFeiYuRenderer {
     let gazeTx = 0;
     let gazeTy = 0;
     if (gazeTarget) {
-      const eyeWorld = g.spritePointToWorld(0.49, 0.495);
+      const eyeWorld =
+        this.variant === 'twinkle'
+          ? g.spritePointToWorld(0.58, 0.472)
+          : g.spritePointToWorld(0.49, 0.495);
       const wdx = gazeTarget.x - eyeWorld.x;
       const wdy = gazeTarget.y - eyeWorld.y;
       const c = Math.cos(-this.bodyTilt);
@@ -589,8 +633,7 @@ export class DaFeiYuRenderer {
     this.tail.activeWag = idleWag * (1 - this.tail.phase) + -0.08 * this.tail.phase;
 
     // 2c) Pure round chibi hand target & exponential smoothing (lives in update() so isAnimating() sees exact hand convergence)
-    const shL = g.spritePointToWorld(0.39, 0.653);
-    const shR = g.spritePointToWorld(0.61, 0.653);
+    const { shL, shR } = this.getShoulderAnchors(g);
     const { lTargetX, lTargetY, rTargetX, rTargetY } = this.computeHandTargets(
       now,
       layout,
@@ -698,8 +741,14 @@ export class DaFeiYuRenderer {
     let rTargetX: number;
     let rTargetY: number;
     if (layout.privacyMode) {
-      const eyeL = g.spritePointToWorld(0.390, 0.476);
-      const eyeR = g.spritePointToWorld(0.598, 0.476);
+      const eyeL =
+        this.variant === 'twinkle'
+          ? g.spritePointToWorld(0.52, 0.475)
+          : g.spritePointToWorld(0.390, 0.476);
+      const eyeR =
+        this.variant === 'twinkle'
+          ? g.spritePointToWorld(0.65, 0.468)
+          : g.spritePointToWorld(0.598, 0.476);
       const shyBob = Math.sin(now * 0.008) * 1.4;
       lTargetX = eyeL.x;
       lTargetY = eyeL.y + shyBob;
@@ -843,12 +892,70 @@ export class DaFeiYuRenderer {
    * Draws Live2D-style moving sapphire eyes in native 224x278 sprite space when looking toward mouse/keyboard.
    * Smoothly crossfades to 100% original untouched sprite pixels when looking straight ahead at rest.
    */
+  private renderTwinkleLiveEyes(
+    ctx: CanvasRenderingContext2D,
+    gazeX: number,
+    gazeY: number,
+  ): void {
+    const gazeMag = Math.hypot(gazeX, gazeY);
+    const alpha = Math.min(1, gazeMag / 0.5);
+    if (alpha <= 0.02) return;
+
+    const eyes = [
+      { cx: 116.8, cy: 132.0, rx: 8.6, ry: 16.2, prx: 4.4, pry: 9.4 },
+      { cx: 145.2, cy: 130.2, rx: 7.4, ry: 15.4, prx: 4.0, pry: 8.8 },
+    ];
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (const e of eyes) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(e.cx, e.cy, e.rx, e.ry, -0.06, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffdf7';
+      ctx.fill();
+      ctx.clip();
+
+      const maxDx = e.rx - e.prx - 1.1;
+      const maxDy = e.ry - e.pry - 1.4;
+      const dx = Math.max(-maxDx, Math.min(maxDx, gazeX * 0.72));
+      const dy = Math.max(-maxDy, Math.min(maxDy, gazeY * 1.15));
+      const px = e.cx + dx;
+      const py = e.cy + dy;
+
+      ctx.fillStyle = '#462012';
+      ctx.beginPath();
+      ctx.ellipse(px, py, e.prx, e.pry, -0.06, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy warm-white specular highlight
+      ctx.fillStyle = 'rgba(255, 253, 246, 0.94)';
+      ctx.beginPath();
+      ctx.ellipse(px - e.prx * 0.34, py - e.pry * 0.42, 1.4, 2.0, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Crisp warm brown eye outline
+      ctx.strokeStyle = '#4e2415';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(e.cx, e.cy, e.rx, e.ry, -0.06, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private renderLiveEyes(
     ctx: CanvasRenderingContext2D,
     gazeX: number,
     gazeY: number,
     idleImg: HTMLImageElement,
   ): void {
+    if (this.variant === 'twinkle') {
+      this.renderTwinkleLiveEyes(ctx, gazeX, gazeY);
+      return;
+    }
     const gazeMag = Math.hypot(gazeX, gazeY);
     const alpha = Math.min(1, gazeMag / 0.55);
     if (alpha <= 0.02) return;
@@ -1007,7 +1114,7 @@ export class DaFeiYuRenderer {
     // Draw whale tail behind body sprite & keyboard so its root emerges naturally from her waist
     // and NEVER floats on top of the keyboard or detaches when shifting left for mouseMode (Fixes #11).
     // Fade and hide smoothly while peeking from the screen edge so only her whale-hooded head shows.
-    if (peekP <= 0.35) {
+    if (this.variant !== 'twinkle' && peekP <= 0.35) {
       const tailRoot = g.spritePointToWorld(0.56, 0.785);
       const tipX = tailRoot.x + this.tail.relX;
       const tipY = tailRoot.y + this.tail.relY;
@@ -1060,10 +1167,16 @@ export class DaFeiYuRenderer {
 
       // Soft natural watercolor cheek blush strictly BELOW her eyes
       if (this.blushLevel > 0.08) {
-        const cheeks = [
-          { x: (0.372 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
-          { x: (0.616 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
-        ];
+        const cheeks =
+          this.variant === 'twinkle'
+            ? [
+                { x: (0.455 - 0.5) * g.drawW, y: 0.555 * g.drawH - g.drawH + g.pivotOff },
+                { x: (0.695 - 0.5) * g.drawW, y: 0.545 * g.drawH - g.drawH + g.pivotOff },
+              ]
+            : [
+                { x: (0.372 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
+                { x: (0.616 - 0.5) * g.drawW, y: 0.562 * g.drawH - g.drawH + g.pivotOff },
+              ];
         for (const ch of cheeks) {
           const rX = 11.5 + this.blushLevel * 4.5;
           const rY = 6.2 + this.blushLevel * 2.2;
@@ -1102,8 +1215,7 @@ export class DaFeiYuRenderer {
     layout: DaFeiYuLayout,
   ): void {
     const g = this.computeGeom(now, layout);
-    const shL = g.spritePointToWorld(0.39, 0.653);
-    const shR = g.spritePointToWorld(0.61, 0.653);
+    const { shL, shR } = this.getShoulderAnchors(g);
     const tailRoot = g.spritePointToWorld(0.56, 0.785);
 
     const isHappy = !layout.privacyMode && layout.petEnergy > 0.25;
@@ -1126,7 +1238,7 @@ export class DaFeiYuRenderer {
 
     // 2) Only draw the arching front half & fluke of the whale tail in foreground while slapping a key,
     // keeping the waist root strictly behind her body & keyboard bezel!
-    if (this.tail.phase > 0.12) {
+    if (this.variant !== 'twinkle' && this.tail.phase > 0.12) {
       const tipX = tailRoot.x + this.tail.relX;
       const tipY = tailRoot.y + this.tail.relY;
       this.drawWhaleTail(
@@ -1188,12 +1300,20 @@ export class DaFeiYuRenderer {
       mouseMode ? 86 : 72,
     );
 
-    // 4) Water droplets & hearts
+    // 4) Water droplets & hearts (or golden stars & sparkles for Twinkle Twinkle)
     for (const p of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life);
       ctx.font = '14px sans-serif';
-      ctx.fillText(p.kind === 'heart' ? '💙' : '💧', p.x, p.y);
+      const glyph =
+        this.variant === 'twinkle'
+          ? p.kind === 'heart'
+            ? '⭐'
+            : '✨'
+          : p.kind === 'heart'
+            ? '💙'
+            : '💧';
+      ctx.fillText(glyph, p.x, p.y);
       ctx.restore();
     }
   }
@@ -1363,6 +1483,82 @@ export class DaFeiYuRenderer {
     ctx.restore();
   }
 
+  private drawTwinkleArm(
+    ctx: CanvasRenderingContext2D,
+    sx: number,
+    sy: number,
+    targetX: number,
+    targetY: number,
+    side: 'left' | 'right',
+    squash: number,
+    maxLen: number,
+  ): void {
+    const dx = targetX - sx;
+    const dy = targetY - sy;
+    const rawLen = Math.max(1, Math.hypot(dx, dy));
+    const len = Math.min(rawLen, maxLen);
+    const ux = dx / rawLen;
+    const uy = dy / rawLen;
+    const px = sx + ux * len;
+    const py = sy + uy * len;
+    const nx = -uy;
+    const ny = ux;
+    const ang = Math.atan2(dy, dx);
+    const sgn = side === 'left' ? -1 : 1;
+
+    const rSh = 11.2;
+    const rTip = 8.4 * (1 + squash * 0.12);
+    const midX = (sx + px) * 0.5 + nx * (sgn * 3.0);
+    const midY = (sy + py) * 0.5 + ny * (sgn * 3.0);
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(sx, sy, px, py);
+    grad.addColorStop(0, '#f4b542');
+    grad.addColorStop(0.6, '#f8c352');
+    grad.addColorStop(1, '#f0a630');
+
+    // Seamless plump golden star-point arm tapering gently to a rounded star paw
+    ctx.beginPath();
+    ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
+    ctx.quadraticCurveTo(midX + nx * 10.2, midY + ny * 10.2, px + nx * rTip, py + ny * rTip);
+    ctx.arc(px, py, rTip, ang + Math.PI / 2, ang - Math.PI / 2, true);
+    ctx.quadraticCurveTo(midX - nx * 10.2, midY - ny * 10.2, sx - nx * rSh, sy - ny * rSh);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(sx, sy, rSh * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft warm inner sunlight highlight along upper side of the arm
+    ctx.strokeStyle = 'rgba(255, 240, 178, 0.58)';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx + nx * (rSh * 0.35), sy + ny * (rSh * 0.35));
+    ctx.quadraticCurveTo(
+      midX + nx * 4.5,
+      midY + ny * 4.5,
+      px - ux * 3 + nx * (rTip * 0.3),
+      py - uy * 3 + ny * (rTip * 0.3),
+    );
+    ctx.stroke();
+
+    // Crisp warm storybook brown outline around arm & rounded tip (leave shoulder seam soft)
+    ctx.strokeStyle = '#5a2a1a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
+    ctx.quadraticCurveTo(midX + nx * 10.2, midY + ny * 10.2, px + nx * rTip, py + ny * rTip);
+    ctx.arc(px, py, rTip, ang + Math.PI / 2, ang - Math.PI / 2, true);
+    ctx.quadraticCurveTo(midX - nx * 10.2, midY - ny * 10.2, sx - nx * rSh, sy - ny * rSh);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawChubbyArm(
     ctx: CanvasRenderingContext2D,
     sx: number,
@@ -1373,6 +1569,10 @@ export class DaFeiYuRenderer {
     squash: number,
     maxLen: number,
   ): void {
+    if (this.variant === 'twinkle') {
+      this.drawTwinkleArm(ctx, sx, sy, targetX, targetY, side, squash, maxLen);
+      return;
+    }
     const dx = targetX - sx;
     const dy = targetY - sy;
     const rawLen = Math.max(1, Math.hypot(dx, dy));
@@ -1504,6 +1704,26 @@ export class DaFeiYuRenderer {
       ctx.save();
       ctx.translate(anchorX, py);
       ctx.scale(dir, 1);
+
+      if (this.variant === 'twinkle') {
+        const g = ctx.createLinearGradient(-16, 0, 22, 0);
+        g.addColorStop(0, '#eca330');
+        g.addColorStop(0.55, '#f6be4b');
+        g.addColorStop(1, '#fad16e');
+        ctx.fillStyle = g;
+        ctx.strokeStyle = '#5a2a1a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(6.5, 0, 16.5, 9.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 244, 195, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(9.5, -2.8, 5.4, 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
 
       // Subtle soft shadow behind the gripping chibi hand & cuff
       ctx.fillStyle = 'rgba(24, 26, 46, 0.14)';
@@ -1680,9 +1900,12 @@ export class DaFeiYuRenderer {
 
     const headPt = spritePointToWorld(0.50, 0.48);
     // Sit straw hat & 1% golden crown right atop her hair crown / frilly maid headband
-    const crownPt = spritePointToWorld(0.50, 0.175);
-    const leftShoulder = spritePointToWorld(0.39, 0.653);
-    const rightShoulder = spritePointToWorld(0.61, 0.653);
+    const crownPt =
+      this.variant === 'twinkle' ? spritePointToWorld(0.45, 0.14) : spritePointToWorld(0.50, 0.175);
+    const leftShoulder =
+      this.variant === 'twinkle' ? spritePointToWorld(0.397, 0.694) : spritePointToWorld(0.39, 0.653);
+    const rightShoulder =
+      this.variant === 'twinkle' ? spritePointToWorld(0.665, 0.694) : spritePointToWorld(0.61, 0.653);
 
     return {
       charCenterX,
@@ -1715,20 +1938,22 @@ export class DaFeiYuRenderer {
 
     // 1) Ocean-blue whale tail sweeping gently low beside her skirt along the pier edge
     // (positioned clearly below the fishing rod & tip so tail fluke and rod never collide!)
-    const tailRoot = g.spritePointToWorld(0.57, 0.82);
-    const tailTipX = Math.min(layout.logicalW - 22, tailRoot.x + 74 + Math.sin(this.tail.wagPhaseX) * 8);
-    const tailTipY = tailRoot.y + 10 + Math.cos(this.tail.wagPhaseY) * 6;
-    this.drawWhaleTail(
-      ctx,
-      tailRoot.x,
-      tailRoot.y,
-      tailTipX,
-      tailTipY,
-      0,
-      this.tail.activeWag,
-      layout.logicalW,
-      'back',
-    );
+    if (this.variant !== 'twinkle') {
+      const tailRoot = g.spritePointToWorld(0.57, 0.82);
+      const tailTipX = Math.min(layout.logicalW - 22, tailRoot.x + 74 + Math.sin(this.tail.wagPhaseX) * 8);
+      const tailTipY = tailRoot.y + 10 + Math.cos(this.tail.wagPhaseY) * 6;
+      this.drawWhaleTail(
+        ctx,
+        tailRoot.x,
+        tailRoot.y,
+        tailTipX,
+        tailTipY,
+        0,
+        this.tail.activeWag,
+        layout.logicalW,
+        'back',
+      );
+    }
 
     // 2) Full unclipped maid sprite perched cozily on her nautical pier cushion!
     const isBlinking = now < this.blinkUntil;
@@ -1799,8 +2024,14 @@ export class DaFeiYuRenderer {
     }
 
     if (layout.privacyMode) {
-      const eyeL = g.spritePointToWorld(0.390, 0.476);
-      const eyeR = g.spritePointToWorld(0.598, 0.476);
+      const eyeL =
+        this.variant === 'twinkle'
+          ? g.spritePointToWorld(0.52, 0.475)
+          : g.spritePointToWorld(0.390, 0.476);
+      const eyeR =
+        this.variant === 'twinkle'
+          ? g.spritePointToWorld(0.65, 0.468)
+          : g.spritePointToWorld(0.598, 0.476);
       const shyBob = Math.sin(now * 0.008) * 1.4;
       this.drawFishingArm(ctx, 'left', g.leftShoulder.x, g.leftShoulder.y, eyeL.x, eyeL.y + shyBob, 0);
       this.drawFishingArm(ctx, 'right', g.rightShoulder.x, g.rightShoulder.y, eyeR.x, eyeR.y - shyBob, 0);
@@ -1821,7 +2052,8 @@ export class DaFeiYuRenderer {
   ): void {
     // Soft moonlit rim behind navy sleeve so her arms pop cleanly against her dark navy maid dress
     ctx.save();
-    ctx.strokeStyle = 'rgba(186, 224, 255, 0.34)';
+    ctx.strokeStyle =
+      this.variant === 'twinkle' ? 'rgba(255, 232, 145, 0.34)' : 'rgba(186, 224, 255, 0.34)';
     ctx.lineWidth = 22;
     ctx.lineCap = 'round';
     ctx.beginPath();

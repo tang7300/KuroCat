@@ -591,13 +591,13 @@ function renderPauseHotkeyUI(): void {
 
 function formatBreedPillLabel(cat: CatSkinConfig): string {
   const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
-  const fallbackEmoji = cat.id === 'naiwa' ? '🐸' : cat.id === 'dafeiyu' ? '🐳' : '🐱';
+  const fallbackEmoji = cat.id === 'naiwa' ? '🐸' : cat.id === 'dafeiyu' ? '🐳' : cat.id === 'twinkle' ? '⭐' : '🐱';
   const emoji = cat.emoji || fallbackEmoji;
   return displayName.startsWith(emoji) ? displayName : `${emoji} ${displayName}`;
 }
 
 function formatHeaderCatName(cat: CatSkinConfig): string {
-  const emoji = cat.emoji || (cat.id === 'naiwa' ? '🐸' : cat.id === 'dafeiyu' ? '🐳' : '🐱');
+  const emoji = cat.emoji || (cat.id === 'naiwa' ? '🐸' : cat.id === 'dafeiyu' ? '🐳' : cat.id === 'twinkle' ? '⭐' : '🐱');
   const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
   const bareName =
     cat.emoji && displayName.startsWith(cat.emoji)
@@ -954,7 +954,7 @@ function syncCustomBilingualLabels(): void {
 }
 
 function syncFishingUI(): void {
-  const isDafeiyu = settings.catBreed === 'dafeiyu';
+  const isDafeiyu = settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle';
   const activeFlavor: FishingTreatFlavor = normalizeTreatFlavor(settings.treatFlavor);
 
   if (tabFishingLiveDotEl) {
@@ -1175,7 +1175,7 @@ function syncInteractCollapseUI(): void {
           : 'menu.kb_65_short';
   if (styleSummaryPillEl) {
     const modeLabel =
-      settings.renderMode === '2d' || settings.catBreed === 'dafeiyu'
+      settings.renderMode === '2d' || settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle'
         ? t('menu.render_2d_short')
         : t('menu.render_3d_short');
     const extras: string[] = [];
@@ -1574,7 +1574,7 @@ function syncUI(): void {
   const breedSwitched = lastSyncedTagBreed !== curBreedId;
   lastSyncedTagBreed = curBreedId;
 
-  const isDafeiyu = settings.catBreed === 'dafeiyu';
+  const isDafeiyu = settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle';
   const isNaiwa = settings.catBreed === 'naiwa';
   // DaFeiYu is 2D-only and Naiwa is 3D-only — hide render mode switcher (and its divider) for both!
   document.getElementById('render-mode-row')?.classList.toggle('hidden', isNonCat || isWin7UlwMode);

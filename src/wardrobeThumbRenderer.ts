@@ -410,7 +410,7 @@ async function processQueue(): Promise<void> {
           engine.setCatSkin(job.skin);
           engine.setPlazaCustomCharacter(job.plazaCustom3d ?? null);
           const isOpenChar = Boolean(job.plazaCustom3d);
-          const isNonCat = job.skin.id === 'naiwa' || job.skin.id === 'dafeiyu' || isOpenChar;
+          const isNonCat = job.skin.id === 'naiwa' || job.skin.id === 'dafeiyu' || job.skin.id === 'twinkle' || isOpenChar;
           acc.apply(isNonCat ? createEmptyLoadout() : job.loadout);
           await parts.apply(isNonCat ? undefined : job.customParts3D, job.skin);
           engine.resize();

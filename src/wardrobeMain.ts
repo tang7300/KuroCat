@@ -2,6 +2,7 @@ import './style.css';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import dafeiyuThumbUrl from './assets/dafeiyu/notail_idle.webp';
+import twinkleThumbUrl from './assets/twinkle/twinkle_idle.webp';
 import {
   DEFAULT_BUILTIN_CATS,
   isNonCatBreedId,
@@ -96,6 +97,7 @@ const BUILTIN_IDS = new Set([
   'tuxedo',
   'siamese',
   'dafeiyu',
+  'twinkle',
   'naiwa',
 ]);
 
@@ -224,10 +226,10 @@ function patchThumbDom(key: string, dataUrl: string): void {
 
 function fillCatThumbSlot(slotEl: HTMLElement, key: string, cat: CatSkinConfig): void {
   slotEl.dataset.thumbKey = key;
-  if (cat.id === 'dafeiyu') {
+  if (cat.id === 'dafeiyu' || cat.id === 'twinkle') {
     const img = document.createElement('img');
     img.className = 'wardrobe-thumb-img';
-    img.src = dafeiyuThumbUrl;
+    img.src = cat.id === 'twinkle' ? twinkleThumbUrl : dafeiyuThumbUrl;
     img.alt = cat.name;
     img.draggable = false;
     slotEl.appendChild(img);
@@ -310,7 +312,7 @@ async function ensureThumbsForCurrentView(): Promise<void> {
 
   const neededKeys: string[] = [];
   for (const cat of builtins) {
-    if (cat.id === 'dafeiyu') continue;
+    if (cat.id === 'dafeiyu' || cat.id === 'twinkle') continue;
     const catDim = cat.id === 'naiwa' ? '3d' : dim;
     const k = catThumbKey(catDim, cat.id);
     if (!thumbMemCache.has(k)) neededKeys.push(k);
@@ -356,7 +358,7 @@ async function ensureThumbsForCurrentView(): Promise<void> {
 
   // Queue missing built-in cats
   for (const cat of builtins) {
-    if (cat.id === 'dafeiyu') continue;
+    if (cat.id === 'dafeiyu' || cat.id === 'twinkle') continue;
     const catDim = cat.id === 'naiwa' ? '3d' : dim;
     const k = catThumbKey(catDim, cat.id);
     if (thumbMemCache.has(k) || thumbQueued.has(k)) continue;
@@ -525,7 +527,7 @@ function syncDimToggleButtons(): void {
 function setActiveDim(dim: '3d' | '2d', syncPetMode = true): void {
   activeDim = dim;
   syncDimToggleButtons();
-  const lockedDaFeiYu = settings.catBreed === 'dafeiyu' && dim === '3d';
+  const lockedDaFeiYu = (settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle') && dim === '3d';
   if (syncPetMode && !lockedDaFeiYu) {
     const patch: Partial<WardrobeAppSettings> = {};
     if (settings.renderMode !== dim) patch.renderMode = dim;
@@ -910,7 +912,7 @@ function renderBuiltinPresets(): void {
     btn.className = 'wardrobe-tile';
     if (cat.id === settings.catBreed) btn.classList.add('active');
     btn.dataset.breed = cat.id;
-    const catDim: '3d' | '2d' = cat.id === 'naiwa' ? '3d' : cat.id === 'dafeiyu' ? '2d' : activeDim;
+    const catDim: '3d' | '2d' = cat.id === 'naiwa' ? '3d' : cat.id === 'dafeiyu' || cat.id === 'twinkle' ? '2d' : activeDim;
     btn.title = `${cat.name}（${catDim.toUpperCase()}）`;
 
     const stage = document.createElement('span');
