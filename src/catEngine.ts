@@ -3274,6 +3274,11 @@ export class KuroCatEngine {
     this.wakeAt = -10000;
     this.isCross = false;
     this.annoy = 0;
+    this.boopUntil = -10000;
+    this.boopAmount = 0;
+    this.boopCrossEye = 0;
+    this.dizzyUntil = -10000;
+    this.dizzyAmount = 0;
     this.curiousUntil = now + durationMs;
     this.curiousSpring.kick(2.4);
     this.earPerkSpring.kick(2.2);
@@ -3329,6 +3334,14 @@ export class KuroCatEngine {
     this.isCross = false;
     this.annoy = 0;
     this.curiousUntil = -10000;
+    this.boopUntil = -10000;
+    this.boopAmount = 0;
+    this.boopCrossEye = 0;
+    this.dizzyUntil = -10000;
+    this.dizzyAmount = 0;
+    this.petEnergy = 0;
+    this.chinScratchEnergy = 0;
+    this.chinAmount = 0;
     this.idleAct = null;
     this.asleep = true;
     this.lastInputAt = now - 90_000;
@@ -3343,6 +3356,11 @@ export class KuroCatEngine {
     this.isCross = false;
     this.annoy = 0;
     this.curiousUntil = -10000;
+    this.boopUntil = -10000;
+    this.boopAmount = 0;
+    this.boopCrossEye = 0;
+    this.dizzyUntil = -10000;
+    this.dizzyAmount = 0;
     this.petEnergy = Math.max(this.petEnergy, Math.min(3.5, 0.8 + durationMs / 1000));
     if (this.catBreed === 'twinkle') {
       catAudio.playTwinkleHappy(false);
@@ -3531,6 +3549,11 @@ export class KuroCatEngine {
     this.annoy = 0;
     this.idleAct = null;
     this.curiousUntil = -10000;
+    this.boopUntil = -10000;
+    this.boopAmount = 0;
+    this.boopCrossEye = 0;
+    this.dizzyUntil = -10000;
+    this.dizzyAmount = 0;
     this.chinScratchEnergy = Math.max(this.chinScratchEnergy, Math.min(3.5, 0.9 + durationMs / 1100));
     this.nextHeartAt = Math.min(this.nextHeartAt, now + 80);
     if (this.catBreed === 'twinkle') {

@@ -264,8 +264,8 @@ export class DaFeiYuRenderer {
   } {
     if (this.variant === 'twinkle') {
       return {
-        shL: g.spritePointToWorld(0.392, 0.728),
-        shR: g.spritePointToWorld(0.678, 0.728),
+        shL: g.spritePointToWorld(0.412, 0.728),
+        shR: g.spritePointToWorld(0.658, 0.728),
       };
     }
     return {
@@ -1274,17 +1274,17 @@ export class DaFeiYuRenderer {
     const patchBrows = (a = 1) => {
       ctx.save();
       ctx.globalAlpha = a;
-      for (const [bx, by] of [
-        [116, 111],
-        [145, 109],
-      ]) {
-        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, 12.5);
-        bg.addColorStop(0, '#df7641');
-        bg.addColorStop(0.7, '#df7641');
+      for (const [bx, by, col] of [
+        [113.5, 102.5, '#de753f'],
+        [143.5, 100.5, '#e07744'],
+      ] as const) {
+        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, 12.0);
+        bg.addColorStop(0, col);
+        bg.addColorStop(0.68, col);
         bg.addColorStop(1, 'rgba(223, 118, 65, 0)');
         ctx.fillStyle = bg;
         ctx.beginPath();
-        ctx.ellipse(bx, by, 13, 7.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(bx, by, 12.5, 6.8, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -2309,17 +2309,17 @@ export class DaFeiYuRenderer {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // 2) Feathered seamless shoulder-melt radial blend (completely eliminates any hard chest cap!)
-    const meltX = sx - ux * 2.5 - sgn * 2.2;
-    const meltY = sy - uy * 2.5;
-    const meltGrad = ctx.createRadialGradient(meltX, meltY, 2, meltX, meltY, rSh * 1.48);
+    // 2) Tight inward chest-side shoulder blend (stays strictly inside torso so ZERO halo leaks outside!)
+    const meltX = sx - sgn * 6.5;
+    const meltY = sy + 1.0;
+    const meltR = rSh * 0.88;
+    const meltGrad = ctx.createRadialGradient(meltX, meltY, 1.5, meltX, meltY, meltR);
     meltGrad.addColorStop(0, rootColor);
-    meltGrad.addColorStop(0.45, rootColor);
-    meltGrad.addColorStop(0.78, side === 'left' ? 'rgba(225, 160, 57, 0.52)' : 'rgba(230, 171, 63, 0.52)');
+    meltGrad.addColorStop(0.55, rootColor);
     meltGrad.addColorStop(1, side === 'left' ? 'rgba(225, 160, 57, 0)' : 'rgba(230, 171, 63, 0)');
     ctx.fillStyle = meltGrad;
     ctx.beginPath();
-    ctx.arc(meltX, meltY, rSh * 1.48, 0, Math.PI * 2);
+    ctx.arc(meltX, meltY, meltR, 0, Math.PI * 2);
     ctx.fill();
 
     // 3) Subtle matte storybook painterly warmth (NO stark white plastic highlight!)
@@ -2345,10 +2345,10 @@ export class DaFeiYuRenderer {
     //    Starts at alpha=0 inside the shoulder root so ZERO hard brown line ever cuts across the chest!
     const outlineGrad = ctx.createLinearGradient(sx, sy, px, py);
     outlineGrad.addColorStop(0.0, 'rgba(145, 84, 33, 0)');
-    outlineGrad.addColorStop(0.22, 'rgba(145, 84, 33, 0)');
-    outlineGrad.addColorStop(0.42, 'rgba(145, 84, 33, 0.72)');
-    outlineGrad.addColorStop(0.68, 'rgba(145, 84, 33, 0.90)');
-    outlineGrad.addColorStop(1.0, 'rgba(130, 72, 26, 0.94)');
+    outlineGrad.addColorStop(0.16, 'rgba(145, 84, 33, 0)');
+    outlineGrad.addColorStop(0.36, 'rgba(145, 84, 33, 0.78)');
+    outlineGrad.addColorStop(0.65, 'rgba(145, 84, 33, 0.92)');
+    outlineGrad.addColorStop(1.0, 'rgba(130, 72, 26, 0.96)');
 
     ctx.strokeStyle = outlineGrad;
     ctx.lineWidth = 2.1;
