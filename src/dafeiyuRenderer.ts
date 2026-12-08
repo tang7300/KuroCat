@@ -264,8 +264,8 @@ export class DaFeiYuRenderer {
   } {
     if (this.variant === 'twinkle') {
       return {
-        shL: g.spritePointToWorld(0.412, 0.728),
-        shR: g.spritePointToWorld(0.658, 0.728),
+        shL: g.spritePointToWorld(0.415, 0.732),
+        shR: g.spritePointToWorld(0.650, 0.732),
       };
     }
     return {
@@ -2285,11 +2285,11 @@ export class DaFeiYuRenderer {
     const midColor = '#e9b143';
     const tipColor = '#df9d34';
 
-    // Flared seamless shoulder root tapering organically with a gentle plush bend into a plump rounded star-tip paw
-    const rSh = 13.6;
-    const rMid = 10.2;
-    const rTip = 7.6 * (1 + squash * 0.14);
-    const bend = Math.min(7.5, len * 0.13) * sgn;
+    // Rounded seamless shoulder root (fits cleanly inside torso at ALL angles, zero flat corners!)
+    const rSh = 10.6;
+    const rMid = 9.2;
+    const rTip = 7.4 * (1 + squash * 0.14);
+    const bend = Math.min(7.0, len * 0.13) * sgn;
     const midX = (sx + px) * 0.5 + nx * bend;
     const midY = (sy + py) * 0.5 + ny * bend;
 
@@ -2299,20 +2299,21 @@ export class DaFeiYuRenderer {
     grad.addColorStop(0.55, midColor);
     grad.addColorStop(1, tipColor);
 
-    // 1) Organic tapered star-point arm body
+    // 1) Organic smoothly-rounded tapered star-point arm body (rounded arc at BOTH tip AND shoulder root!)
     ctx.beginPath();
     ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
     ctx.quadraticCurveTo(midX + nx * rMid, midY + ny * rMid, px + nx * rTip, py + ny * rTip);
     ctx.arc(px, py, rTip, ang + Math.PI / 2, ang - Math.PI / 2, true);
     ctx.quadraticCurveTo(midX - nx * rMid, midY - ny * rMid, sx - nx * rSh, sy - ny * rSh);
+    ctx.arc(sx, sy, rSh, ang - Math.PI / 2, ang + Math.PI / 2, true);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // 2) Tight inward chest-side shoulder blend (stays strictly inside torso so ZERO halo leaks outside!)
-    const meltX = sx - sgn * 6.5;
+    // 2) Subtle inward chest-side blend staying strictly inside the torso
+    const meltX = sx - sgn * 5.0;
     const meltY = sy + 1.0;
-    const meltR = rSh * 0.88;
+    const meltR = rSh * 0.82;
     const meltGrad = ctx.createRadialGradient(meltX, meltY, 1.5, meltX, meltY, meltR);
     meltGrad.addColorStop(0, rootColor);
     meltGrad.addColorStop(0.55, rootColor);
