@@ -1347,7 +1347,7 @@ export class KuroCatEngine {
       return {
         nose: { x: pivotX + 22, y: 208, rx: 28, ry: 22 },
         chin: { x: pivotX + 18, y: 242, rx: 38, ry: 20 },
-        head: { x: pivotX + 8, y: 174, rx: 78, ry: 96 },
+        head: { x: pivotX + 2, y: 158, rx: 84, ry: 112 },
         body: { x: pivotX + 10, y: 294, rx: 68, ry: 56 },
         tailPts: [],
       };
@@ -1511,11 +1511,19 @@ export class KuroCatEngine {
       if (pt) {
         const now = performance.now();
         const lm = this.dafeiyu.getTwinkleLandmarks(now, this.buildDaFeiYuLayout());
-        if (Math.hypot(pt.x - lm.starTip.x, pt.y - lm.starTip.y) <= 32) {
+        const nearStarTip = Math.hypot(pt.x - lm.starTip.x, pt.y - lm.starTip.y) <= 50;
+        const onUpperHood = pt.y <= lm.head.y - 32 && pt.y >= lm.starTip.y - 32 && Math.abs(pt.x - (lm.starTip.x + 22)) <= 68;
+        if (nearStarTip || onUpperHood) {
           this.wakeCat(now, 'gentle');
+          this.isCross = false;
+          this.annoy = 0;
+          this.boopUntil = -10000;
+          this.boopAmount = 0;
+          this.dizzyUntil = -10000;
+          this.dizzyAmount = 0;
           this.twinkleStarTapAt = now;
-          this.curiousUntil = Math.max(this.curiousUntil, now + 1800);
-          this.squashSpring.kick(-1.9);
+          this.petEnergy = Math.max(this.petEnergy, 0.75);
+          this.squashSpring.kick(-2.2);
           catAudio.playTwinkleStarBell(false);
           this.wakeAction(now);
           return 'head';

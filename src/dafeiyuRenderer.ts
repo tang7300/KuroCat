@@ -287,7 +287,7 @@ export class DaFeiYuRenderer {
   } {
     const g = this.computeGeom(now, layout);
     return {
-      starTip: g.spritePointToWorld(0.383, 0.152),
+      starTip: g.spritePointToWorld(0.298, 0.095),
       nose: g.spritePointToWorld(0.589, 0.525),
       mouth: g.spritePointToWorld(0.585, 0.575),
       chin: g.spritePointToWorld(0.580, 0.640),
@@ -611,14 +611,17 @@ export class DaFeiYuRenderer {
         }
       }
       if (em.starTapFlash > 0.72 && this.lastStarBurstFlash <= 0.72) {
-        for (let i = 0; i < 6; i++) {
-          const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+        const gStar = this.computeGeom(now, layout);
+        const st = gStar.spritePointToWorld(0.298, 0.095);
+        for (let i = 0; i < 9; i++) {
+          const ang = (i / 9) * Math.PI * 2 + Math.random() * 0.35;
+          const spd = 1.35 + Math.random() * 1.1;
           this.particles.push({
-            x: charX + this.bodyShiftX - 30 + Math.cos(ang) * 8,
-            y: 78 + Math.sin(ang) * 8,
-            vx: Math.cos(ang) * (1.2 + Math.random() * 0.8),
-            vy: Math.sin(ang) * (1.1 + Math.random() * 0.7) - 0.5,
-            life: 1.0,
+            x: st.x + Math.cos(ang) * 6,
+            y: st.y + Math.sin(ang) * 6,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 0.45,
+            life: 1.15,
             kind: i % 2 === 0 ? 'heart' : 'drop',
           });
         }
@@ -2075,18 +2078,38 @@ export class DaFeiYuRenderer {
       ctx.restore();
     }
 
-    // 4) Hat-tip star golden glow burst when tapped!
+    // 4) Hat-tip star golden glow + radiant starburst rays when tapped!
     if (em.starTapFlash > 0.04) {
-      const st = g.spritePointToWorld(0.383, 0.152);
+      const st = g.spritePointToWorld(0.298, 0.095);
       const f = Math.min(1, em.starTapFlash);
+      const radius = 32 + (1 - f) * 24;
       ctx.save();
-      const rg = ctx.createRadialGradient(st.x, st.y, 1, st.x, st.y, 26 + (1 - f) * 18);
-      rg.addColorStop(0, `rgba(255, 252, 215, ${(f * 0.92).toFixed(3)})`);
-      rg.addColorStop(0.45, `rgba(255, 218, 92, ${(f * 0.58).toFixed(3)})`);
+      const rg = ctx.createRadialGradient(st.x, st.y, 1, st.x, st.y, radius);
+      rg.addColorStop(0, `rgba(255, 254, 232, ${(f * 0.98).toFixed(3)})`);
+      rg.addColorStop(0.38, `rgba(255, 224, 96, ${(f * 0.75).toFixed(3)})`);
       rg.addColorStop(1, 'rgba(255, 200, 60, 0)');
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.arc(st.x, st.y, 44, 0, Math.PI * 2);
+      ctx.arc(st.x, st.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sparkling rotating 4-point starburst gleam right on the star tip
+      ctx.translate(st.x, st.y);
+      ctx.rotate((1 - f) * 0.9);
+      ctx.globalAlpha = f * 0.95;
+      ctx.fillStyle = '#fffbe0';
+      const rayOuter = 20 + (1 - f) * 14;
+      const rayInner = 4.5;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const rad = k % 2 === 0 ? rayOuter : rayInner;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
