@@ -7970,6 +7970,17 @@ fn is_over_interactive_silhouette(rx: f64, ry: f64, layout: &str, peek_edge: &st
     (over_cat || over_tail || over_desk, over_cat)
 }
 
+fn is_over_twinkle_hat_tip(rx: f64, ry: f64, layout: &str) -> bool {
+    let (cx, rx_rad) = match layout {
+        "108" => (0.45, 0.17),
+        "98" => (0.43, 0.18),
+        _ => (0.41, 0.19),
+    };
+    let dx = (rx - cx) / rx_rad;
+    let dy = (ry - 0.21) / 0.15;
+    (dx * dx + dy * dy) <= 1.0
+}
+
 #[cfg(any(not(target_os = "linux"), test))]
 fn tail_picker_captures_cursor(
     bounds: Option<TailPickerBounds>,
@@ -8720,6 +8731,7 @@ fn start_hit_test_loop(
                 layout_str,
                 cur_scale,
                 is_2d_stage,
+                is_twinkle,
                 eye_gaze_is_window,
             ) = {
                 let s = settings.lock().unwrap();
@@ -8744,6 +8756,7 @@ fn start_hit_test_loop(
                     layout,
                     s.scale.clamp(0.20, 1.50),
                     use_2d,
+                    s.cat_breed == "twinkle",
                     s.eye_gaze_mode == "window",
                 )
             };
@@ -9116,7 +9129,13 @@ fn start_hit_test_loop(
                     (false, false)
                 }
             } else if inside_pet {
-                is_over_interactive_silhouette(pet_rx, pet_ry, layout_str, &cur_peek)
+                let (mut over_i, mut over_c) =
+                    is_over_interactive_silhouette(pet_rx, pet_ry, layout_str, &cur_peek);
+                if is_twinkle && !over_c && is_over_twinkle_hat_tip(pet_rx, pet_ry, layout_str) {
+                    over_i = true;
+                    over_c = true;
+                }
+                (over_i, over_c)
             } else {
                 (false, false)
             };
