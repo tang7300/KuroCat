@@ -114,14 +114,17 @@ export function computeAgentBubbleAnchor(input: AgentBubbleAnchorInput): AgentBu
   const stageH = Math.max(1, input.stageHeight);
   const topMargin = 6;
   const gapAbovePet = Math.max(7, Math.min(12, Math.round(stageH * 0.024)));
-  const isDafeiyu = input.catBreed === 'dafeiyu' || input.catBreed === 'twinkle';
+  const isTwinkle = input.catBreed === 'twinkle';
+  const isDafeiyu = input.catBreed === 'dafeiyu';
   const isNaiwa = input.catBreed === 'naiwa';
   const layout = input.keyboardLayout;
   const headwear: AgentBubbleHeadwearTier = input.headwear ?? 'none';
 
   let headTopFrac: number;
   if (input.peekEdge === 'left' || input.peekEdge === 'right') {
-    headTopFrac = isDafeiyu ? 0.285 : isNaiwa ? 0.235 : 0.268;
+    headTopFrac = isDafeiyu || isTwinkle ? 0.285 : isNaiwa ? 0.235 : 0.268;
+  } else if (isTwinkle) {
+    headTopFrac = layout === '108' ? 0.128 : layout === '98' ? 0.138 : 0.146;
   } else if (isDafeiyu) {
     headTopFrac = layout === '108' ? 0.195 : layout === '98' ? 0.205 : 0.215;
   } else if (isNaiwa) {

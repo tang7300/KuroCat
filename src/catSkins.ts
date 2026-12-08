@@ -424,6 +424,10 @@ export function isNonCatBreedId(id: string | null | undefined): boolean {
   return id === 'dafeiyu' || id === 'naiwa' || id === 'twinkle';
 }
 
+export function supportsTreatModeForBreed(id: string | null | undefined): boolean {
+  return !isNonCatBreedId(id) || id === 'twinkle';
+}
+
 export type PlazaAccessorySlotId = 'headTop' | 'face' | 'neck' | 'headset';
 
 /**

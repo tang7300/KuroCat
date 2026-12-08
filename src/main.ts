@@ -23,6 +23,7 @@ import {
   isNonCatBreedId,
   isPlazaAccessorySlotSupportedForBreed,
   supportsAnyPlazaAccessories,
+  supportsTreatModeForBreed,
   type CatSkinConfig,
 } from './catSkins';
 import {
@@ -1140,7 +1141,7 @@ function startTreatModeDesktop(flavor?: string): void {
   const resolved = normalizeTreatFlavor(flavor ?? settings.treatFlavor);
   if (
     privacyActive ||
-    isNonCatBreedId(settings.catBreed) ||
+    !supportsTreatModeForBreed(settings.catBreed) ||
     !hasFishingTreatStock(fishingSnapshot, resolved)
   ) {
     void invoke('set_treat_active', { active: false }).catch(() => {});
@@ -1206,7 +1207,7 @@ function buildFishingCallbacks(): DesktopFishingCallbacks {
     },
     onStartTreatFeeding(flavor) {
       stopFishingDesktop();
-      if (!isNonCatBreedId(settings.catBreed)) {
+      if (supportsTreatModeForBreed(settings.catBreed)) {
         startTreatModeDesktop(flavor);
       }
     },
@@ -1598,11 +1599,11 @@ function handleFishingMenuCommand(cmd: FishingMenuCommand): void {
       break;
     }
     case 'feed-treat': {
-      // Strictly forbid non-cat characters (e.g. Naiwa, DaFeiYu) from eating or consuming cat treats!
+      // Strictly forbid characters without treat support (e.g. Naiwa, DaFeiYu) from consuming cat treats!
       const flv: FishingTreatFlavor = normalizeFishingTreatFlavor(cmd.flavor);
       if (
         privacyActive ||
-        isNonCatBreedId(settings.catBreed) ||
+        !supportsTreatModeForBreed(settings.catBreed) ||
         !hasFishingTreatStock(fishingSnapshot, flv)
       ) {
         syncFishingSnapshotToBackend(true);
@@ -3082,8 +3083,9 @@ function syncMenuUI(): void {
       ? settings.collarColor
       : 'none';
   const isNonCat = isNonCatBreedId(settings.catBreed);
+  const canTreat = supportsTreatModeForBreed(settings.catBreed);
   const eyeGazeMode: 'screen' | 'window' = settings.eyeGazeMode === 'window' ? 'window' : 'screen';
-  if (isNonCat && treatModeActive) {
+  if (!canTreat && treatModeActive) {
     cleanupTreatModeDesktop(true);
   }
 
@@ -3177,7 +3179,7 @@ function syncMenuUI(): void {
     lastSyncedTagBreed = curBreedId;
     const legacyTreatBtnEl = document.getElementById('btn-legacy-feed-treat');
     if (legacyTreatBtnEl) {
-      legacyTreatBtnEl.classList.toggle('hidden', isNonCat);
+      legacyTreatBtnEl.classList.toggle('hidden', !canTreat);
     }
     const isDafeiyu = settings.catBreed === 'dafeiyu' || settings.catBreed === 'twinkle';
     const renderModeRowEl = document.getElementById('render-mode-row');

@@ -7,6 +7,43 @@ import twinkleBlinkUrl from './assets/twinkle/twinkle_blink.webp';
 import twinkleShyUrl from './assets/twinkle/twinkle_shy.webp';
 import twinkleHappyUrl from './assets/twinkle/twinkle_happy.webp';
 
+export interface SpritePetEmotionState {
+  sleepAmount: number;
+  asleep: boolean;
+  crossAmount: number;
+  crossHuffDir: -1 | 1;
+  curiousAmount: number;
+  boopAmount: number;
+  boopCrossEye: number;
+  boopShake: number;
+  chinAmount: number;
+  dizzyAmount: number;
+  dizzyPhase: number;
+  dizzyWobblePhase: number;
+  dizzyStarPhase: number;
+  scruffAmount: number;
+  scruffSwing: number;
+  dozeLidClose: number;
+  dozeNod: number;
+  yawnAmount: number;
+  stretchAmount: number;
+  groomAmount: number;
+  groomSide: -1 | 1;
+  kneadAmount: number;
+  kneadPhase: number;
+  treatActive: boolean;
+  treatPhase: 'idle' | 'tracking' | 'approach' | 'licking' | 'impatient' | 'afterglow';
+  treatTipX: number;
+  treatTipY: number;
+  treatLickAmt: number;
+  treatLickPhase: number;
+  treatBlissAmt: number;
+  treatImpatientAmt: number;
+  starTapFlash: number;
+  bodyBounce: number;
+  sneezeFiredAt: number;
+}
+
 export interface DaFeiYuLayout {
   logicalW: number;
   kbCenterX: number;
@@ -28,6 +65,7 @@ export interface DaFeiYuLayout {
   is108: boolean;
   keyboardLayout?: '65' | '98' | '108' | 'macbook';
   peekAmount?: number;
+  emotion?: SpritePetEmotionState;
 }
 
 export interface DaFeiYuFishingPose {
@@ -111,7 +149,8 @@ interface FloatingParticle {
   vx: number;
   vy: number;
   life: number;
-  kind: 'heart' | 'drop';
+  kind: 'heart' | 'drop' | 'love' | 'zzz' | 'puff';
+  size?: number;
 }
 
 /**
@@ -201,6 +240,9 @@ export class DaFeiYuRenderer {
 
   private ripples: WaterRipple[] = [];
   private particles: FloatingParticle[] = [];
+  private lastSleepZAt = -10000;
+  private lastSneezeSpawnAt = -10000;
+  private lastStarBurstFlash = 0;
 
   constructor() {
     // Sprites are lazy-loaded on first render so default cat skins never decode 4 PNGs into RAM.
@@ -222,13 +264,35 @@ export class DaFeiYuRenderer {
   } {
     if (this.variant === 'twinkle') {
       return {
-        shL: g.spritePointToWorld(0.397, 0.694),
-        shR: g.spritePointToWorld(0.665, 0.694),
+        shL: g.spritePointToWorld(0.392, 0.728),
+        shR: g.spritePointToWorld(0.678, 0.728),
       };
     }
     return {
       shL: g.spritePointToWorld(0.39, 0.653),
       shR: g.spritePointToWorld(0.61, 0.653),
+    };
+  }
+
+  public getTwinkleLandmarks(
+    now: number,
+    layout: DaFeiYuLayout,
+  ): {
+    starTip: { x: number; y: number };
+    nose: { x: number; y: number };
+    mouth: { x: number; y: number };
+    chin: { x: number; y: number };
+    head: { x: number; y: number };
+    body: { x: number; y: number };
+  } {
+    const g = this.computeGeom(now, layout);
+    return {
+      starTip: g.spritePointToWorld(0.383, 0.152),
+      nose: g.spritePointToWorld(0.589, 0.525),
+      mouth: g.spritePointToWorld(0.585, 0.575),
+      chin: g.spritePointToWorld(0.580, 0.640),
+      head: g.spritePointToWorld(0.545, 0.450),
+      body: g.spritePointToWorld(0.535, 0.795),
     };
   }
 
@@ -424,6 +488,7 @@ export class DaFeiYuRenderer {
   public update(dt: number, now: number, layout: DaFeiYuLayout): void {
     this.bodyBob *= Math.exp(-12 * dt);
 
+    const em = this.variant === 'twinkle' ? layout.emotion : undefined;
     const isHappy = !layout.privacyMode && layout.petEnergy > 0.25;
     const isTyping =
       !layout.privacyMode &&
@@ -431,9 +496,24 @@ export class DaFeiYuRenderer {
         this.tail.heldVks.size > 0 ||
         this.leftHand.heldVks.size > 0 ||
         this.rightHand.heldVks.size > 0);
+    const hasEmotionOverride = Boolean(
+      em &&
+        (em.crossAmount > 0.1 ||
+          em.dizzyAmount > 0.1 ||
+          em.boopAmount > 0.1 ||
+          em.chinAmount > 0.1 ||
+          em.scruffAmount > 0.1 ||
+          em.sleepAmount > 0.2 ||
+          em.yawnAmount > 0.1 ||
+          em.stretchAmount > 0.1 ||
+          em.groomAmount > 0.1 ||
+          em.kneadAmount > 0.1 ||
+          em.treatActive),
+    );
     const mouseMode =
       !layout.privacyMode &&
       !isHappy &&
+      !hasEmotionOverride &&
       (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 900);
 
     // 1) Calm 2.8s typing-speed window + hysteresis-locked blush mood (min 2.2s dwell, zero flicker!)
@@ -475,6 +555,7 @@ export class DaFeiYuRenderer {
       this.typingHeat * 0.92,
       isHappy ? 0.45 : 0,
       layout.privacyMode ? 0.46 : 0,
+      em ? Math.max(em.chinAmount * 0.78, em.crossAmount * 0.55, em.treatBlissAmt * 0.72, em.boopAmount * 0.38) : 0,
       this.moodTier === 1 ? 0.55 : this.moodTier === 2 ? 0.85 : 0,
     );
     this.blushLevel += (targetBlush - this.blushLevel) * (1 - Math.exp(-3.2 * dt));
@@ -491,6 +572,58 @@ export class DaFeiYuRenderer {
       this.spawnParticles(charX + this.bodyShiftX, 120, 1, false);
     } else if (!layout.privacyMode && this.moodTier === 2 && Math.random() < 0.025) {
       this.spawnParticles(charX + this.bodyShiftX, 124, 1, false);
+    }
+    if (em && !layout.privacyMode) {
+      if ((em.chinAmount > 0.35 || em.treatBlissAmt > 0.35) && Math.random() < 0.065) {
+        this.particles.push({
+          x: charX + this.bodyShiftX + (Math.random() - 0.5) * 76,
+          y: 128 + (Math.random() - 0.5) * 24,
+          vx: (Math.random() - 0.5) * 0.65,
+          vy: -1.05 - Math.random() * 0.7,
+          life: 1,
+          kind: Math.random() < 0.62 ? 'love' : 'heart',
+        });
+      }
+      if (em.sleepAmount > 0.45 && now - this.lastSleepZAt > 1250) {
+        this.lastSleepZAt = now;
+        this.particles.push({
+          x: charX + this.bodyShiftX + 42 + (Math.random() - 0.5) * 10,
+          y: 112,
+          vx: 0.35 + Math.random() * 0.25,
+          vy: -0.62 - Math.random() * 0.22,
+          life: 1.15,
+          kind: 'zzz',
+          size: 13 + Math.random() * 4,
+        });
+      }
+      if (em.sneezeFiredAt > 0 && em.sneezeFiredAt !== this.lastSneezeSpawnAt) {
+        this.lastSneezeSpawnAt = em.sneezeFiredAt;
+        for (const s of [-1, -0.35, 0.35, 1]) {
+          this.particles.push({
+            x: charX + this.bodyShiftX + 16 + s * 10,
+            y: 174 + Math.abs(s) * 4,
+            vx: s * 2.1 + (Math.random() - 0.5) * 0.5,
+            vy: 0.35 + Math.random() * 0.55,
+            life: 0.9,
+            kind: 'puff',
+            size: 7.5 - Math.abs(s) * 2.0,
+          });
+        }
+      }
+      if (em.starTapFlash > 0.72 && this.lastStarBurstFlash <= 0.72) {
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+          this.particles.push({
+            x: charX + this.bodyShiftX - 30 + Math.cos(ang) * 8,
+            y: 78 + Math.sin(ang) * 8,
+            vx: Math.cos(ang) * (1.2 + Math.random() * 0.8),
+            vy: Math.sin(ang) * (1.1 + Math.random() * 0.7) - 0.5,
+            life: 1.0,
+            kind: i % 2 === 0 ? 'heart' : 'drop',
+          });
+        }
+      }
+      this.lastStarBurstFlash = em.starTapFlash;
     }
 
     const peekAmt = Math.max(0, Math.min(1, layout.peekAmount ?? 0));
@@ -513,6 +646,59 @@ export class DaFeiYuRenderer {
       this.bodyTiltTarget = shySway;
       this.bodyDiveTarget = 0;
       this.bodyDiveY *= Math.exp(-9 * dt);
+    } else if (em && em.scruffAmount > 0.08) {
+      this.bodyShiftTarget = -em.scruffSwing * 10 * em.scruffAmount;
+      this.bodyTiltTarget = -em.scruffSwing * 0.14 * em.scruffAmount;
+      this.bodyDiveTarget = -14 * em.scruffAmount;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-12 * dt));
+    } else if (em && em.dizzyAmount > 0.08) {
+      this.bodyShiftTarget = Math.sin(em.dizzyWobblePhase) * 10 * em.dizzyAmount;
+      this.bodyTiltTarget = Math.sin(em.dizzyWobblePhase) * 0.18 * em.dizzyAmount;
+      this.bodyDiveTarget = 0;
+      this.bodyDiveY *= Math.exp(-9 * dt);
+    } else if (em && em.crossAmount > 0.08) {
+      const huffBounce = Math.abs(Math.sin(now * 0.011)) * 2.5 * em.crossAmount;
+      this.bodyShiftTarget = em.crossHuffDir * 7 * em.crossAmount;
+      this.bodyTiltTarget = em.crossHuffDir * 0.095 * em.crossAmount + Math.sin(now * 0.018) * 0.018 * em.crossAmount;
+      this.bodyDiveTarget = -huffBounce;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-14 * dt));
+    } else if (em && em.boopAmount > 0.08) {
+      this.bodyShiftTarget = 0;
+      this.bodyTiltTarget = em.boopShake * 0.95;
+      this.bodyDiveTarget = -5 * em.boopAmount;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-14 * dt));
+    } else if (em && em.chinAmount > 0.08) {
+      this.bodyShiftTarget = Math.sin(now * 0.0034) * 5 * em.chinAmount;
+      this.bodyTiltTarget = Math.sin(now * 0.0034) * 0.09 * em.chinAmount;
+      this.bodyDiveTarget = -3 * em.chinAmount;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
+    } else if (em && em.sleepAmount > 0.12) {
+      this.bodyShiftTarget = 0;
+      this.bodyTiltTarget = 0.075 * em.sleepAmount;
+      this.bodyDiveTarget = 8 * em.sleepAmount;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-6 * dt));
+    } else if (em && em.treatActive) {
+      const tdx = Math.max(-1, Math.min(1, (em.treatTipX - charX) / 110));
+      this.bodyShiftTarget = tdx * 16;
+      this.bodyTiltTarget =
+        em.treatPhase === 'licking'
+          ? Math.sin(em.treatLickPhase * 0.5) * 0.08
+          : tdx * 0.12;
+      this.bodyDiveTarget = em.treatPhase === 'licking' ? -3 : 0;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
+    } else if (em && em.curiousAmount > 0.12 && !isTyping && !mouseMode) {
+      const cdx = layout.cursor ? Math.max(-1, Math.min(1, (layout.cursor.x - charX) / 120)) : 0.6;
+      this.bodyShiftTarget = cdx * 6 * em.curiousAmount;
+      this.bodyTiltTarget = cdx * 0.135 * em.curiousAmount;
+      this.bodyDiveTarget = -3 * em.curiousAmount;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
+    } else if (em && (em.dozeNod > 0.05 || em.yawnAmount > 0.05 || em.stretchAmount > 0.05 || em.kneadAmount > 0.05)) {
+      this.bodyShiftTarget = em.kneadAmount > 0.05 ? Math.sin(em.kneadPhase) * 6 * em.kneadAmount : 0;
+      this.bodyTiltTarget =
+        em.dozeNod * 0.11 +
+        (em.kneadAmount > 0.05 ? Math.sin(em.kneadPhase) * 0.065 * em.kneadAmount : 0);
+      this.bodyDiveTarget = em.dozeNod * 6 - em.stretchAmount * 9;
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
     } else if (mouseMode) {
       const baseShift = metrics.mouseShiftIdle;
       this.bodyShiftTarget = baseShift + (layout.mouseNX - 0.5) * 12;
@@ -560,7 +746,9 @@ export class DaFeiYuRenderer {
         this.tail.heldVks.size > 0);
 
     let gazeTarget = !layout.privacyMode && !isHappy ? layout.cursor : null;
-    if (activeKeyGaze && (!activeMouseClick || this.lastKeyGazeAt > lastClickTs)) {
+    if (em?.treatActive && !layout.privacyMode) {
+      gazeTarget = { x: em.treatTipX, y: em.treatTipY };
+    } else if (activeKeyGaze && (!activeMouseClick || this.lastKeyGazeAt > lastClickTs)) {
       gazeTarget = { x: this.lastKeyPtX, y: this.lastKeyPtY };
     } else if (!gazeTarget && !isPeeking && (activeMouseClick || mouseMode)) {
       gazeTarget = { x: layout.mouseBtnX, y: layout.mouseBtnY };
@@ -736,6 +924,7 @@ export class DaFeiYuRenderer {
       !layout.privacyMode &&
       (now - this.rightHand.lastAt < 380 || this.rightHand.heldVks.size > 0);
 
+    const em = this.variant === 'twinkle' ? layout.emotion : undefined;
     let lTargetX: number;
     let lTargetY: number;
     let rTargetX: number;
@@ -754,13 +943,105 @@ export class DaFeiYuRenderer {
       lTargetY = eyeL.y + shyBob;
       rTargetX = eyeR.x;
       rTargetY = eyeR.y - shyBob;
+    } else if (em && em.stretchAmount > 0.12) {
+      const s = Math.min(1, em.stretchAmount);
+      lTargetX = shL.x - 16 - 4 * s;
+      lTargetY = shL.y + 18 - 54 * s;
+      rTargetX = shR.x + 16 + 4 * s;
+      rTargetY = shR.y + 18 - 54 * s;
+    } else if (em && em.scruffAmount > 0.12) {
+      const kick = Math.sin(now * 0.018) * 5;
+      const sw = em.scruffSwing * 8;
+      lTargetX = shL.x - 12 + sw;
+      lTargetY = shL.y + 26 + kick;
+      rTargetX = shR.x + 12 + sw;
+      rTargetY = shR.y + 26 - kick;
+    } else if (em && em.dizzyAmount > 0.12) {
+      const flail = Math.sin(now * 0.015) * 9;
+      lTargetX = shL.x - 26;
+      lTargetY = shL.y + 2 + flail;
+      rTargetX = shR.x + 26;
+      rTargetY = shR.y + 2 - flail;
+    } else if (em && em.boopAmount > 0.12) {
+      const recoil = Math.sin(now * 0.025) * 3;
+      const cheekL = g.spritePointToWorld(0.42, 0.60);
+      const cheekR = g.spritePointToWorld(0.69, 0.60);
+      lTargetX = cheekL.x - 6;
+      lTargetY = cheekL.y + recoil;
+      rTargetX = cheekR.x + 4;
+      rTargetY = cheekR.y - recoil;
+    } else if (em && em.crossAmount > 0.12) {
+      // Cute grumpy folded/akimbo star arms across chest
+      const huff = Math.sin(now * 0.018) * 2.2;
+      lTargetX = shL.x + 20;
+      lTargetY = shL.y + 9 + huff;
+      rTargetX = shR.x - 20;
+      rTargetY = shR.y + 9 - huff;
+    } else if (em && em.yawnAmount > 0.12) {
+      const mouth = g.spritePointToWorld(0.56, 0.59);
+      lTargetX = mouth.x - 10;
+      lTargetY = mouth.y + 6;
+      rTargetX = shR.x + 15;
+      rTargetY = shR.y + 22;
+    } else if (em && em.groomAmount > 0.12) {
+      const rub = Math.sin(now * 0.018) * 7;
+      if (em.groomSide < 0) {
+        const star = g.spritePointToWorld(0.41, 0.34);
+        lTargetX = star.x + rub * 0.6;
+        lTargetY = star.y + rub;
+        rTargetX = shR.x + 15;
+        rTargetY = shR.y + 22;
+      } else {
+        const cheek = g.spritePointToWorld(0.66, 0.56);
+        lTargetX = shL.x - 15;
+        lTargetY = shL.y + 22;
+        rTargetX = cheek.x - rub * 0.5;
+        rTargetY = cheek.y + rub;
+      }
+    } else if (em && em.kneadAmount > 0.12) {
+      const kl = Math.max(0, Math.sin(em.kneadPhase)) * 9;
+      const kr = Math.max(0, -Math.sin(em.kneadPhase)) * 9;
+      lTargetX = shL.x - 6;
+      lTargetY = shL.y + 28 - kl;
+      rTargetX = shR.x + 6;
+      rTargetY = shR.y + 28 - kr;
+    } else if (em && em.chinAmount > 0.12) {
+      const wig = Math.sin(now * 0.014) * 4.5;
+      lTargetX = shL.x - 14;
+      lTargetY = shL.y - 2 + wig;
+      rTargetX = shR.x + 14;
+      rTargetY = shR.y - 2 - wig;
+    } else if (em && em.treatActive && em.treatPhase === 'impatient') {
+      lTargetX = shL.x - 14;
+      lTargetY = shL.y + 20;
+      rTargetX = em.treatTipX - 6;
+      rTargetY = em.treatTipY + 6;
+    } else if (em && em.treatActive && (em.treatPhase === 'licking' || em.treatPhase === 'afterglow')) {
+      const bounce = Math.sin(em.treatLickPhase) * 4;
+      lTargetX = shL.x - 10;
+      lTargetY = shL.y + 4 + bounce;
+      rTargetX = shR.x + 10;
+      rTargetY = shR.y + 4 - bounce;
+    } else if (em && em.sleepAmount > 0.25) {
+      lTargetX = shL.x - 10;
+      lTargetY = shL.y + 24;
+      rTargetX = shR.x + 10;
+      rTargetY = shR.y + 24;
     } else if (isHappy) {
       const cheer = Math.sin(now * 0.016) * 5.0;
-      lTargetX = shL.x - 14;
-      lTargetY = shL.y + 4 + cheer;
-      rTargetX = shR.x + 14;
-      rTargetY = shR.y + 4 - cheer;
+      lTargetX = shL.x - (this.variant === 'twinkle' ? 18 : 14);
+      lTargetY = shL.y + (this.variant === 'twinkle' ? -4 : 4) + cheer;
+      rTargetX = shR.x + (this.variant === 'twinkle' ? 18 : 14);
+      rTargetY = shR.y + (this.variant === 'twinkle' ? -4 : 4) - cheer;
+    } else if (em && em.curiousAmount > 0.18 && !mouseMode && !leftTyping && !rightTyping) {
+      const chin = g.spritePointToWorld(0.61, 0.64);
+      lTargetX = shL.x - 15;
+      lTargetY = shL.y + 22;
+      rTargetX = chin.x + 2;
+      rTargetY = chin.y + 2;
     } else {
+      const restOut = this.variant === 'twinkle' ? 16 : 15;
+      const restDown = this.variant === 'twinkle' ? 24 : 34;
       if (mouseMode) {
         const pressOff = layout.mouseLeft || layout.mouseRight ? 2.5 : 0;
         lTargetX = layout.mouseBtnX;
@@ -769,15 +1050,15 @@ export class DaFeiYuRenderer {
         lTargetX = this.leftHand.tx;
         lTargetY = this.leftHand.ty;
       } else {
-        lTargetX = shL.x - 15;
-        lTargetY = shL.y + 34;
+        lTargetX = shL.x - restOut;
+        lTargetY = shL.y + restDown;
       }
       if (rightTyping) {
         rTargetX = this.rightHand.tx;
         rTargetY = this.rightHand.ty;
       } else {
-        rTargetX = shR.x + 15;
-        rTargetY = shR.y + 34;
+        rTargetX = shR.x + restOut;
+        rTargetY = shR.y + restDown;
       }
     }
     return { lTargetX, lTargetY, rTargetX, rTargetY };
@@ -896,9 +1177,10 @@ export class DaFeiYuRenderer {
     ctx: CanvasRenderingContext2D,
     gazeX: number,
     gazeY: number,
+    curiousBoost = 0,
   ): void {
     const gazeMag = Math.hypot(gazeX, gazeY);
-    const alpha = Math.min(1, gazeMag / 0.5);
+    const alpha = Math.max(Math.min(1, gazeMag / 0.5), Math.min(1, curiousBoost * 1.4));
     if (alpha <= 0.02) return;
 
     const eyes = [
@@ -908,6 +1190,7 @@ export class DaFeiYuRenderer {
 
     ctx.save();
     ctx.globalAlpha = alpha;
+    const pScale = 1 + curiousBoost * 0.22;
     for (const e of eyes) {
       ctx.save();
       ctx.beginPath();
@@ -916,8 +1199,10 @@ export class DaFeiYuRenderer {
       ctx.fill();
       ctx.clip();
 
-      const maxDx = e.rx - e.prx - 1.1;
-      const maxDy = e.ry - e.pry - 1.4;
+      const prx = Math.min(e.rx - 1.2, e.prx * pScale);
+      const pry = Math.min(e.ry - 1.5, e.pry * pScale);
+      const maxDx = Math.max(0.5, e.rx - prx - 1.0);
+      const maxDy = Math.max(0.5, e.ry - pry - 1.2);
       const dx = Math.max(-maxDx, Math.min(maxDx, gazeX * 0.72));
       const dy = Math.max(-maxDy, Math.min(maxDy, gazeY * 1.15));
       const px = e.cx + dx;
@@ -925,14 +1210,28 @@ export class DaFeiYuRenderer {
 
       ctx.fillStyle = '#462012';
       ctx.beginPath();
-      ctx.ellipse(px, py, e.prx, e.pry, -0.06, 0, Math.PI * 2);
+      ctx.ellipse(px, py, prx, pry, -0.06, 0, Math.PI * 2);
       ctx.fill();
 
-      // Glossy warm-white specular highlight
-      ctx.fillStyle = 'rgba(255, 253, 246, 0.94)';
+      // Glossy warm-white specular highlight (extra bright sparkle when curious!)
+      ctx.fillStyle = 'rgba(255, 253, 246, 0.96)';
       ctx.beginPath();
-      ctx.ellipse(px - e.prx * 0.34, py - e.pry * 0.42, 1.4, 2.0, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(
+        px - prx * 0.32,
+        py - pry * 0.40,
+        1.45 + curiousBoost * 0.75,
+        2.05 + curiousBoost * 0.85,
+        -0.1,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
+      if (curiousBoost > 0.15) {
+        ctx.fillStyle = `rgba(255, 248, 220, ${(Math.min(1, curiousBoost) * 0.88).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px + prx * 0.30, py + pry * 0.36, 1.25 * Math.min(1, curiousBoost), 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.restore();
 
@@ -944,6 +1243,303 @@ export class DaFeiYuRenderer {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /**
+   * Native 224x278 precision storybook vector emotion overlays for Twinkle Twinkle.
+   * Blends cleanly onto the exact sampled coral-peach face (#df7641) with zero art-style clash.
+   */
+  private renderTwinkleEmotionFace(
+    ctx: CanvasRenderingContext2D,
+    now: number,
+    em: SpritePetEmotionState,
+  ): void {
+    const eyes = [
+      { cx: 116.8, cy: 132.0, rx: 8.6, ry: 16.2, side: -1 as const },
+      { cx: 145.2, cy: 130.2, rx: 7.4, ry: 15.4, side: 1 as const },
+    ];
+    const patchMouth = (a = 1) => {
+      ctx.save();
+      ctx.globalAlpha = a;
+      const mg = ctx.createRadialGradient(131.5, 160.5, 2, 131.5, 160.5, 13.5);
+      mg.addColorStop(0, '#dd7344');
+      mg.addColorStop(0.72, '#dc7142');
+      mg.addColorStop(1, 'rgba(220, 113, 66, 0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.5, 14.5, 9.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    const patchBrows = (a = 1) => {
+      ctx.save();
+      ctx.globalAlpha = a;
+      for (const [bx, by] of [
+        [116, 111],
+        [145, 109],
+      ]) {
+        const bg = ctx.createRadialGradient(bx, by, 2, bx, by, 12.5);
+        bg.addColorStop(0, '#df7641');
+        bg.addColorStop(0.7, '#df7641');
+        bg.addColorStop(1, 'rgba(223, 118, 65, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 13, 7.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    // 1) Shaken dizzy: spinning spiral eyes (@ @) + wobbly ~ mouth
+    if (em.dizzyAmount > 0.06) {
+      const a = Math.min(1, em.dizzyAmount * 1.25);
+      ctx.save();
+      ctx.globalAlpha = a;
+      for (const e of eyes) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(e.cx, e.cy, e.rx + 0.6, e.ry + 0.4, -0.06, 0, Math.PI * 2);
+        ctx.fillStyle = '#fffdf7';
+        ctx.fill();
+        ctx.strokeStyle = '#4e2415';
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+        ctx.clip();
+
+        ctx.translate(e.cx, e.cy);
+        ctx.scale(1, e.ry / e.rx * 0.72);
+        ctx.rotate(em.dizzyPhase * e.side);
+        ctx.strokeStyle = '#462012';
+        ctx.lineWidth = 1.9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const turns = 2.3;
+        const steps = 42;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const ang = t * turns * Math.PI * 2;
+          const rad = 0.8 + t * (e.rx - 1.2);
+          const x = Math.cos(ang) * rad;
+          const y = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      patchMouth(a);
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const wobble = Math.sin(now * 0.014) * 1.4;
+      ctx.moveTo(123.5, 160 + wobble);
+      ctx.quadraticCurveTo(127.5, 156.5 - wobble, 131.5, 160);
+      ctx.quadraticCurveTo(135.5, 163.5 + wobble, 139.5, 159.5 - wobble);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 2) Nose boop: adorable cross-eyed recoil -> scrunched > < sneeze + tiny "o" mouth!
+    if (em.boopAmount > 0.05) {
+      const a = Math.min(1, em.boopAmount * 1.25);
+      const isSneezing = Math.abs(em.boopShake) > 0.025;
+      ctx.save();
+      ctx.globalAlpha = a;
+      if (isSneezing) {
+        for (const e of eyes) {
+          ctx.fillStyle = '#df7641';
+          ctx.beginPath();
+          ctx.ellipse(e.cx, e.cy, e.rx + 1.5, e.ry + 1.5, -0.06, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#4e2415';
+          ctx.lineWidth = 2.5;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          if (e.side < 0) {
+            ctx.moveTo(e.cx - 5.5, e.cy - 5.5);
+            ctx.lineTo(e.cx + 4.5, e.cy);
+            ctx.lineTo(e.cx - 5.5, e.cy + 5.5);
+          } else {
+            ctx.moveTo(e.cx + 5.5, e.cy - 5.5);
+            ctx.lineTo(e.cx - 4.5, e.cy);
+            ctx.lineTo(e.cx + 5.5, e.cy + 5.5);
+          }
+          ctx.stroke();
+        }
+      } else {
+        for (const e of eyes) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(e.cx, e.cy, e.rx + 0.5, e.ry + 0.4, -0.06, 0, Math.PI * 2);
+          ctx.fillStyle = '#fffdf7';
+          ctx.fill();
+          ctx.clip();
+          const inward = -e.side * 3.8 * Math.max(0.5, em.boopCrossEye);
+          const px = e.cx + inward;
+          const py = e.cy + 3.8;
+          ctx.fillStyle = '#462012';
+          ctx.beginPath();
+          ctx.ellipse(px, py, 4.1, 8.2, -0.06, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fffdf7';
+          ctx.beginPath();
+          ctx.arc(px - 1.3, py - 3.2, 1.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          ctx.strokeStyle = '#4e2415';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.ellipse(e.cx, e.cy, e.rx + 0.5, e.ry + 0.4, -0.06, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      patchMouth(a);
+      ctx.fillStyle = '#9b3528';
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.2, isSneezing ? 4.4 : 3.2, isSneezing ? 5.2 : 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 3) Angry / Grumpy pout: furrowed sharp V-brows, fierce upper eyelids, puffed pout mouth
+    if (em.crossAmount > 0.08) {
+      const a = Math.min(1, em.crossAmount * 1.25);
+      ctx.save();
+      ctx.globalAlpha = a;
+      patchBrows(a);
+      // Fierce upper eyelid slant masking top-inner corner of eyes
+      for (const e of eyes) {
+        ctx.fillStyle = '#df7641';
+        ctx.beginPath();
+        if (e.side < 0) {
+          ctx.moveTo(e.cx - e.rx - 2, e.cy - e.ry - 2);
+          ctx.lineTo(e.cx + e.rx + 3, e.cy - e.ry - 2);
+          ctx.lineTo(e.cx + e.rx + 3, e.cy - 2.5);
+          ctx.lineTo(e.cx - e.rx - 2, e.cy - 10.5);
+        } else {
+          ctx.moveTo(e.cx - e.rx - 3, e.cy - e.ry - 2);
+          ctx.lineTo(e.cx + e.rx + 2, e.cy - e.ry - 2);
+          ctx.lineTo(e.cx + e.rx + 2, e.cy - 10.5);
+          ctx.lineTo(e.cx - e.rx - 3, e.cy - 2.5);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Crisp furrowed angry eyebrows (\ /)
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(106.5, 113.5);
+      ctx.lineTo(125.0, 121.0);
+      ctx.moveTo(153.5, 111.5);
+      ctx.lineTo(137.0, 119.5);
+      ctx.stroke();
+
+      // Cute pouting grumpy mouth (upside-down curved frown)
+      patchMouth(a);
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 2.3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(123.5, 162.8);
+      ctx.quadraticCurveTo(131.5, 155.8, 139.2, 162.2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 4) Cozy big yawn: smooth opening rosy oval yawning mouth
+    if (em.yawnAmount > 0.08) {
+      const y = Math.min(1, em.yawnAmount);
+      ctx.save();
+      patchMouth(Math.min(1, y * 1.4));
+      const rx = 2.8 + y * 5.2;
+      const ry = 2.2 + y * 7.4;
+      ctx.fillStyle = '#99342a';
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.8, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cute pink tongue curve inside yawn
+      if (y > 0.35) {
+        ctx.fillStyle = '#f28b82';
+        ctx.beginPath();
+        ctx.ellipse(131.5, 160.8 + ry * 0.42, rx * 0.68, ry * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 5) Pre-sleep heavy drooping eyelids while nodding off (dozeLidClose)
+    if (em.dozeLidClose > 0.08 && em.sleepAmount < 0.45) {
+      const lid = Math.min(0.92, em.dozeLidClose);
+      ctx.save();
+      for (const e of eyes) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(e.cx, e.cy, e.rx + 1.2, e.ry + 1.2, -0.06, 0, Math.PI * 2);
+        ctx.clip();
+        const coverY = e.cy - e.ry + lid * (e.ry * 1.85);
+        ctx.fillStyle = '#df7641';
+        ctx.fillRect(e.cx - e.rx - 3, e.cy - e.ry - 3, e.rx * 2 + 6, coverY - (e.cy - e.ry - 3));
+        ctx.strokeStyle = '#552107';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(e.cx - e.rx - 1, coverY);
+        ctx.quadraticCurveTo(e.cx, coverY + 2.5, e.cx + e.rx + 1, coverY);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 6) Treat licking munch mouth
+    if (em.treatActive && em.treatPhase === 'licking') {
+      const open = 0.35 + 0.65 * Math.abs(Math.sin(em.treatLickPhase));
+      ctx.save();
+      patchMouth(0.95);
+      ctx.fillStyle = '#99342a';
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.5, 4.6, 2.2 + open * 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f28b82';
+      ctx.beginPath();
+      ctx.ellipse(131.5, 161.6 + open * 1.4, 3.0, 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // 7) Curious / Scruff surprised tiny "o" mouth
+    const oAmt = Math.max(em.scruffAmount, em.curiousAmount * 0.85);
+    if (oAmt > 0.25 && em.sleepAmount < 0.2) {
+      const a = Math.min(1, (oAmt - 0.25) / 0.45);
+      ctx.save();
+      ctx.globalAlpha = a;
+      patchMouth(a);
+      ctx.fillStyle = '#a43a2c';
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.4, 3.0, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private renderLiveEyes(
@@ -1136,11 +1732,22 @@ export class DaFeiYuRenderer {
       ctx.restore();
     }
 
+    const em = this.variant === 'twinkle' ? layout.emotion : undefined;
     let exprKey: 'idle' | 'blink' | 'shy' | 'happy' = 'idle';
     if (layout.privacyMode) exprKey = 'blink';
-    else if (isHappy || this.moodTier === 2) exprKey = 'happy';
-    else if (this.moodTier === 1) exprKey = 'shy';
-    else if (isBlinking) exprKey = 'blink';
+    else if (em && (em.dizzyAmount > 0.08 || em.boopAmount > 0.08 || em.crossAmount > 0.08 || em.scruffAmount > 0.12)) {
+      exprKey = 'idle';
+    } else if (em && (em.sleepAmount > 0.45 || em.yawnAmount > 0.25)) {
+      exprKey = 'blink';
+    } else if (em && (em.chinAmount > 0.25 || em.kneadAmount > 0.25 || em.groomAmount > 0.25)) {
+      exprKey = 'shy';
+    } else if (isHappy || this.moodTier === 2 || (em && (em.treatBlissAmt > 0.35 || em.stretchAmount > 0.35))) {
+      exprKey = 'happy';
+    } else if (this.moodTier === 1) {
+      exprKey = 'shy';
+    } else if (isBlinking && !(em && em.curiousAmount > 0.2)) {
+      exprKey = 'blink';
+    }
 
     const sprites = this.ensureSprites();
     const img = sprites[exprKey] || sprites.idle;
@@ -1153,7 +1760,11 @@ export class DaFeiYuRenderer {
       }
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
-      ctx.scale(1 + this.bodyBob * 0.022, 1 - this.bodyBob * 0.018);
+      const stretchS = em ? em.stretchAmount : 0;
+      const bounceS = em ? Math.max(-0.08, Math.min(0.08, em.bodyBounce * 0.04)) : 0;
+      const sx = 1 + this.bodyBob * 0.022 + bounceS - stretchS * 0.045;
+      const sy = 1 - this.bodyBob * 0.018 - bounceS + stretchS * 0.075;
+      ctx.scale(sx, sy);
       ctx.drawImage(img, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
 
       // Live2D eye gaze toward mouse/keyboard when eyes are open
@@ -1161,7 +1772,23 @@ export class DaFeiYuRenderer {
         ctx.save();
         ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
         ctx.scale(g.drawW / 224, g.drawH / 278);
-        this.renderLiveEyes(ctx, this.eyeGazeX, this.eyeGazeY, sprites.idle);
+        if (this.variant === 'twinkle') {
+          const skipLiveEyes = Boolean(em && (em.dizzyAmount > 0.06 || em.boopAmount > 0.05));
+          if (!skipLiveEyes) {
+            this.renderTwinkleLiveEyes(ctx, this.eyeGazeX, this.eyeGazeY, em ? em.curiousAmount : 0);
+          }
+        } else {
+          this.renderLiveEyes(ctx, this.eyeGazeX, this.eyeGazeY, sprites.idle);
+        }
+        ctx.restore();
+      }
+
+      // Twinkle Twinkle native vector emotion face overlays (angry, boop, dizzy, yawn, sleepy lids, curious, munch)
+      if (this.variant === 'twinkle' && em && !layout.privacyMode) {
+        ctx.save();
+        ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
+        ctx.scale(g.drawW / 224, g.drawH / 278);
+        this.renderTwinkleEmotionFace(ctx, now, em);
         ctx.restore();
       }
 
@@ -1300,20 +1927,167 @@ export class DaFeiYuRenderer {
       mouseMode ? 86 : 72,
     );
 
-    // 4) Water droplets & hearts (or golden stars & sparkles for Twinkle Twinkle)
+    // 4) Particles (stars, sparkles, hearts, sleepy Zzz, sneeze puffs) + Twinkle emotion foreground FX
     for (const p of this.particles) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.font = '14px sans-serif';
-      const glyph =
-        this.variant === 'twinkle'
-          ? p.kind === 'heart'
-            ? '⭐'
-            : '✨'
-          : p.kind === 'heart'
-            ? '💙'
-            : '💧';
-      ctx.fillText(glyph, p.x, p.y);
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      if (p.kind === 'zzz') {
+        const sz = p.size ?? 14;
+        ctx.font = `bold ${sz.toFixed(0)}px "Segoe UI", sans-serif`;
+        ctx.strokeStyle = 'rgba(90, 50, 18, 0.72)';
+        ctx.lineWidth = 2.8;
+        ctx.strokeText('Z', p.x, p.y);
+        ctx.fillStyle = '#fff4c2';
+        ctx.fillText('Z', p.x, p.y);
+      } else if (p.kind === 'puff') {
+        const r = Math.max(2, (p.size ?? 7) * (1.25 - p.life * 0.35));
+        ctx.fillStyle = 'rgba(255, 253, 246, 0.90)';
+        ctx.strokeStyle = 'rgba(180, 155, 130, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.font = '14px sans-serif';
+        const glyph =
+          p.kind === 'love'
+            ? '💗'
+            : this.variant === 'twinkle'
+              ? p.kind === 'heart'
+                ? '⭐'
+                : '✨'
+              : p.kind === 'heart'
+                ? '💙'
+                : '💧';
+        ctx.fillText(glyph, p.x, p.y);
+      }
+      ctx.restore();
+    }
+
+    if (this.variant === 'twinkle' && layout.emotion && !layout.privacyMode) {
+      this.renderTwinkleEmotionFx(ctx, now, g, layout.emotion);
+    }
+  }
+
+  private renderTwinkleEmotionFx(
+    ctx: CanvasRenderingContext2D,
+    now: number,
+    g: ReturnType<DaFeiYuRenderer['computeGeom']>,
+    em: SpritePetEmotionState,
+  ): void {
+    // 1) Pulsing comic anger vein (💢) beside upper hood when grumpy/cross
+    if (em.crossAmount > 0.12) {
+      const pt = g.spritePointToWorld(0.76, 0.30);
+      const pulse = 1 + Math.sin(now * 0.018) * 0.12;
+      const sc = Math.min(1, em.crossAmount) * pulse;
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(0.14);
+      ctx.scale(sc, sc);
+      ctx.globalAlpha = Math.min(1, em.crossAmount * 1.15);
+      ctx.lineCap = 'round';
+      const drawVein = (color: string, width: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        const r = 5.2;
+        const off = 6.0;
+        ctx.beginPath();
+        ctx.arc(-off, -off, r, 0.05 * Math.PI, 0.45 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(off, -off, r, 0.55 * Math.PI, 0.95 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(off, off, r, 1.05 * Math.PI, 1.45 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(-off, off, r, 1.55 * Math.PI, 1.95 * Math.PI);
+        ctx.stroke();
+      };
+      drawVein('#fffaf0', 5.2);
+      drawVein('#e2483d', 2.6);
+      ctx.restore();
+    }
+
+    // 2) Orbiting 3 golden 5-pointed dizzy stars halo around the pointed hood
+    if (em.dizzyAmount > 0.08) {
+      const pt = g.spritePointToWorld(0.50, 0.22);
+      const fade = Math.min(1, em.dizzyAmount * 1.15);
+      ctx.save();
+      ctx.globalAlpha = fade * 0.45;
+      ctx.strokeStyle = '#ffe566';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.ellipse(pt.x, pt.y, 44, 12, this.bodyTilt * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let i = 0; i < 3; i++) {
+        const ang = em.dizzyStarPhase + (i * Math.PI * 2) / 3;
+        const depth = 0.5 + 0.5 * Math.sin(ang);
+        const sx = pt.x + Math.cos(ang) * 44;
+        const sy = pt.y + Math.sin(ang) * 12;
+        const rOuter = (6.6 + depth * 2.6) * (0.65 + 0.35 * fade);
+        const rInner = rOuter * 0.45;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(em.dizzyStarPhase * 1.3 + i);
+        ctx.globalAlpha = fade * (0.62 + 0.38 * depth);
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+          const rad = k % 2 === 0 ? rOuter : rInner;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#ffe252';
+        ctx.strokeStyle = '#7a4418';
+        ctx.lineWidth = 1.5;
+        ctx.lineJoin = 'round';
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 3) Floating golden "?" curiosity bubble beside the hood
+    if (em.curiousAmount > 0.22 && em.crossAmount < 0.1 && em.dizzyAmount < 0.1 && !em.treatActive) {
+      const a = Math.min(1, (em.curiousAmount - 0.22) / 0.35);
+      const pt = g.spritePointToWorld(0.79, 0.31);
+      const bob = Math.sin(now * 0.008) * 3.2;
+      ctx.save();
+      ctx.translate(pt.x, pt.y + bob);
+      ctx.rotate(0.15 + Math.sin(now * 0.006) * 0.08);
+      ctx.globalAlpha = a;
+      ctx.font = 'bold 22px "Segoe UI", sans-serif';
+      ctx.strokeStyle = '#6b3b14';
+      ctx.lineWidth = 4.2;
+      ctx.lineJoin = 'round';
+      ctx.strokeText('?', 0, 0);
+      ctx.fillStyle = '#ffe46b';
+      ctx.fillText('?', 0, 0);
+      ctx.restore();
+    }
+
+    // 4) Hat-tip star golden glow burst when tapped!
+    if (em.starTapFlash > 0.04) {
+      const st = g.spritePointToWorld(0.383, 0.152);
+      const f = Math.min(1, em.starTapFlash);
+      ctx.save();
+      const rg = ctx.createRadialGradient(st.x, st.y, 1, st.x, st.y, 26 + (1 - f) * 18);
+      rg.addColorStop(0, `rgba(255, 252, 215, ${(f * 0.92).toFixed(3)})`);
+      rg.addColorStop(0.45, `rgba(255, 218, 92, ${(f * 0.58).toFixed(3)})`);
+      rg.addColorStop(1, 'rgba(255, 200, 60, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, 44, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -1506,55 +2280,85 @@ export class DaFeiYuRenderer {
     const ang = Math.atan2(dy, dx);
     const sgn = side === 'left' ? -1 : 1;
 
-    const rSh = 11.2;
-    const rTip = 8.4 * (1 + squash * 0.12);
-    const midX = (sx + px) * 0.5 + nx * (sgn * 3.0);
-    const midY = (sy + py) * 0.5 + ny * (sgn * 3.0);
+    // Exact matte warm honey tones sampled directly from twinkle_idle.webp torso shoulders
+    const rootColor = side === 'left' ? '#e1a039' : '#e6ab3f';
+    const midColor = '#e9b143';
+    const tipColor = '#df9d34';
+
+    // Flared seamless shoulder root tapering organically with a gentle plush bend into a plump rounded star-tip paw
+    const rSh = 13.6;
+    const rMid = 10.2;
+    const rTip = 7.6 * (1 + squash * 0.14);
+    const bend = Math.min(7.5, len * 0.13) * sgn;
+    const midX = (sx + px) * 0.5 + nx * bend;
+    const midY = (sy + py) * 0.5 + ny * bend;
 
     ctx.save();
     const grad = ctx.createLinearGradient(sx, sy, px, py);
-    grad.addColorStop(0, '#f4b542');
-    grad.addColorStop(0.6, '#f8c352');
-    grad.addColorStop(1, '#f0a630');
+    grad.addColorStop(0, rootColor);
+    grad.addColorStop(0.55, midColor);
+    grad.addColorStop(1, tipColor);
 
-    // Seamless plump golden star-point arm tapering gently to a rounded star paw
+    // 1) Organic tapered star-point arm body
     ctx.beginPath();
     ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
-    ctx.quadraticCurveTo(midX + nx * 10.2, midY + ny * 10.2, px + nx * rTip, py + ny * rTip);
+    ctx.quadraticCurveTo(midX + nx * rMid, midY + ny * rMid, px + nx * rTip, py + ny * rTip);
     ctx.arc(px, py, rTip, ang + Math.PI / 2, ang - Math.PI / 2, true);
-    ctx.quadraticCurveTo(midX - nx * 10.2, midY - ny * 10.2, sx - nx * rSh, sy - ny * rSh);
+    ctx.quadraticCurveTo(midX - nx * rMid, midY - ny * rMid, sx - nx * rSh, sy - ny * rSh);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
 
+    // 2) Feathered seamless shoulder-melt radial blend (completely eliminates any hard chest cap!)
+    const meltX = sx - ux * 2.5 - sgn * 2.2;
+    const meltY = sy - uy * 2.5;
+    const meltGrad = ctx.createRadialGradient(meltX, meltY, 2, meltX, meltY, rSh * 1.48);
+    meltGrad.addColorStop(0, rootColor);
+    meltGrad.addColorStop(0.45, rootColor);
+    meltGrad.addColorStop(0.78, side === 'left' ? 'rgba(225, 160, 57, 0.52)' : 'rgba(230, 171, 63, 0.52)');
+    meltGrad.addColorStop(1, side === 'left' ? 'rgba(225, 160, 57, 0)' : 'rgba(230, 171, 63, 0)');
+    ctx.fillStyle = meltGrad;
     ctx.beginPath();
-    ctx.arc(sx, sy, rSh * 0.96, 0, Math.PI * 2);
+    ctx.arc(meltX, meltY, rSh * 1.48, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft warm inner sunlight highlight along upper side of the arm
-    ctx.strokeStyle = 'rgba(255, 240, 178, 0.58)';
-    ctx.lineWidth = 2.6;
+    // 3) Subtle matte storybook painterly warmth (NO stark white plastic highlight!)
+    const hlGrad = ctx.createLinearGradient(sx, sy, px, py);
+    hlGrad.addColorStop(0, 'rgba(255, 236, 175, 0)');
+    hlGrad.addColorStop(0.35, 'rgba(255, 236, 175, 0.22)');
+    hlGrad.addColorStop(0.85, 'rgba(255, 236, 175, 0.14)');
+    hlGrad.addColorStop(1, 'rgba(255, 236, 175, 0)');
+    ctx.strokeStyle = hlGrad;
+    ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(sx + nx * (rSh * 0.35), sy + ny * (rSh * 0.35));
+    ctx.moveTo(sx + ux * (len * 0.18) + nx * (sgn * -2.6), sy + uy * (len * 0.18) + ny * (sgn * -2.6));
     ctx.quadraticCurveTo(
-      midX + nx * 4.5,
-      midY + ny * 4.5,
-      px - ux * 3 + nx * (rTip * 0.3),
-      py - uy * 3 + ny * (rTip * 0.3),
+      midX + nx * (sgn * -3.4),
+      midY + ny * (sgn * -3.4),
+      px - ux * 4 + nx * (sgn * -2.0),
+      py - uy * 4 + ny * (sgn * -2.0),
     );
     ctx.stroke();
 
-    // Crisp warm storybook brown outline around arm & rounded tip (leave shoulder seam soft)
-    ctx.strokeStyle = '#5a2a1a';
-    ctx.lineWidth = 2.4;
+    // 4) Gradient-faded soft warm cinnamon-ochre outline (#915421, matches sprite body edge!)
+    //    Starts at alpha=0 inside the shoulder root so ZERO hard brown line ever cuts across the chest!
+    const outlineGrad = ctx.createLinearGradient(sx, sy, px, py);
+    outlineGrad.addColorStop(0.0, 'rgba(145, 84, 33, 0)');
+    outlineGrad.addColorStop(0.22, 'rgba(145, 84, 33, 0)');
+    outlineGrad.addColorStop(0.42, 'rgba(145, 84, 33, 0.72)');
+    outlineGrad.addColorStop(0.68, 'rgba(145, 84, 33, 0.90)');
+    outlineGrad.addColorStop(1.0, 'rgba(130, 72, 26, 0.94)');
+
+    ctx.strokeStyle = outlineGrad;
+    ctx.lineWidth = 2.1;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
     ctx.moveTo(sx + nx * rSh, sy + ny * rSh);
-    ctx.quadraticCurveTo(midX + nx * 10.2, midY + ny * 10.2, px + nx * rTip, py + ny * rTip);
+    ctx.quadraticCurveTo(midX + nx * rMid, midY + ny * rMid, px + nx * rTip, py + ny * rTip);
     ctx.arc(px, py, rTip, ang + Math.PI / 2, ang - Math.PI / 2, true);
-    ctx.quadraticCurveTo(midX - nx * 10.2, midY - ny * 10.2, sx - nx * rSh, sy - ny * rSh);
+    ctx.quadraticCurveTo(midX - nx * rMid, midY - ny * rMid, sx - nx * rSh, sy - ny * rSh);
     ctx.stroke();
     ctx.restore();
   }
@@ -1707,19 +2511,19 @@ export class DaFeiYuRenderer {
 
       if (this.variant === 'twinkle') {
         const g = ctx.createLinearGradient(-16, 0, 22, 0);
-        g.addColorStop(0, '#eca330');
-        g.addColorStop(0.55, '#f6be4b');
-        g.addColorStop(1, '#fad16e');
+        g.addColorStop(0, '#dc9b33');
+        g.addColorStop(0.55, '#e8b042');
+        g.addColorStop(1, '#ecc05c');
         ctx.fillStyle = g;
-        ctx.strokeStyle = '#5a2a1a';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#915421';
+        ctx.lineWidth = 2.1;
         ctx.beginPath();
-        ctx.ellipse(6.5, 0, 16.5, 9.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(6.5, 0, 15.5, 8.8, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 244, 195, 0.72)';
+        ctx.fillStyle = 'rgba(255, 236, 175, 0.30)';
         ctx.beginPath();
-        ctx.ellipse(9.5, -2.8, 5.4, 2.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(9.0, -2.5, 4.8, 2.0, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         continue;
@@ -1903,9 +2707,9 @@ export class DaFeiYuRenderer {
     const crownPt =
       this.variant === 'twinkle' ? spritePointToWorld(0.45, 0.14) : spritePointToWorld(0.50, 0.175);
     const leftShoulder =
-      this.variant === 'twinkle' ? spritePointToWorld(0.397, 0.694) : spritePointToWorld(0.39, 0.653);
+      this.variant === 'twinkle' ? spritePointToWorld(0.392, 0.728) : spritePointToWorld(0.39, 0.653);
     const rightShoulder =
-      this.variant === 'twinkle' ? spritePointToWorld(0.665, 0.694) : spritePointToWorld(0.61, 0.653);
+      this.variant === 'twinkle' ? spritePointToWorld(0.678, 0.728) : spritePointToWorld(0.61, 0.653);
 
     return {
       charCenterX,

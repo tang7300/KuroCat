@@ -3,7 +3,7 @@ import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
-import { DEFAULT_BUILTIN_CATS, isNonCatBreedId, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, isNonCatBreedId, supportsTreatModeForBreed, type CatSkinConfig } from './catSkins';
 import {
   getImportedSkinIds,
   initInlineWardrobe,
@@ -878,7 +878,7 @@ function simulateFishingCommandPreview(cmd: FishingMenuCommand): void {
       }
       break;
     case 'feed-treat':
-      if (isNonCatBreedId(settings.catBreed)) break;
+      if (!supportsTreatModeForBreed(settings.catBreed)) break;
       if (fishingState.treatBag[cmd.flavor] >= 1) {
         fishingState.treatBag[cmd.flavor] -= 1;
         settings.treatFedCount = (settings.treatFedCount ?? 0) + 1;
@@ -1126,16 +1126,16 @@ function syncFishingUI(): void {
     treatMetaLobsterEl.textContent = `×${lobsterStock}`;
   }
 
-  // Feed action button (strictly disabled for non-cat characters such as Naiwa & DaFeiYu!)
-  const isNonCat = isNonCatBreedId(settings.catBreed);
+  // Feed action button (enabled for cats & Twinkle Twinkle; disabled for Naiwa & DaFeiYu)
+  const treatDisabled = !supportsTreatModeForBreed(settings.catBreed);
   const selectedStock = fishingState.treatBag[activeFlavor] + fishingState.ingredients[activeFlavor];
-  const canFeed = !isNonCat && selectedStock >= 1;
+  const canFeed = !treatDisabled && selectedStock >= 1;
   if (btnFeedTreatEl) {
     btnFeedTreatEl.disabled = !canFeed;
     btnFeedTreatEl.classList.toggle('is-empty', !canFeed);
   }
   if (btnFeedTreatLabelEl) {
-    btnFeedTreatLabelEl.textContent = isNonCat
+    btnFeedTreatLabelEl.textContent = treatDisabled
       ? t('menu.treat_feed_cats_only')
       : canFeed
         ? t('menu.treat_feed_action')
@@ -1144,15 +1144,15 @@ function syncFishingUI(): void {
 
   // Scheme D Hero Tile 2: Feed Treat + Collapsible Flavor Summary Pill
   const activeFlavorName = t(`menu.treat_flavor_${activeFlavor}`);
-  const treatSubText = isNonCat
+  const treatSubText = treatDisabled
     ? t('menu.treat_feed_cats_only')
     : `${activeFlavorName} ×${selectedStock}`;
   if (tileModeTreatEl) {
-    tileModeTreatEl.classList.toggle('is-disabled', isNonCat);
-    tileModeTreatEl.classList.toggle('is-empty', !isNonCat && selectedStock <= 0);
+    tileModeTreatEl.classList.toggle('is-disabled', treatDisabled);
+    tileModeTreatEl.classList.toggle('is-empty', !treatDisabled && selectedStock <= 0);
   }
   if (btnTileTreatEl) {
-    btnTileTreatEl.disabled = isNonCat;
+    btnTileTreatEl.disabled = treatDisabled;
   }
   if (tileTreatSubEl) {
     tileTreatSubEl.textContent = treatSubText;
@@ -1579,7 +1579,7 @@ function syncUI(): void {
   // DaFeiYu is 2D-only and Naiwa is 3D-only — hide render mode switcher (and its divider) for both!
   document.getElementById('render-mode-row')?.classList.toggle('hidden', isNonCat || isWin7UlwMode);
   document.getElementById('render-mode-divider')?.classList.toggle('hidden', isNonCat || isWin7UlwMode);
-  document.getElementById('treat-card')?.classList.toggle('hidden', isNonCat);
+  document.getElementById('treat-card')?.classList.toggle('hidden', !supportsTreatModeForBreed(settings.catBreed));
   // Naiwa wears 3D hats/glasses in Plaza Accessories + unlocked Golden Crown / Knitted Santa Hat in style-card
   document
     .getElementById('style-card')
@@ -2224,7 +2224,7 @@ async function bootstrap(): Promise<void> {
           break;
         }
         case 'feed-treat': {
-          if (isNonCatBreedId(settings.catBreed)) break;
+          if (!supportsTreatModeForBreed(settings.catBreed)) break;
           const flavor = normalizeTreatFlavor(settings.treatFlavor);
           if (fishingState.treatBag[flavor] >= 1 || fishingState.ingredients[flavor] >= 1) {
             void sendFishingCommand({ action: 'feed-treat', flavor });

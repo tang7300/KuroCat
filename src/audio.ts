@@ -48,6 +48,8 @@ function getTypingSoundUrl(slot: TypingSoundSlot): string | undefined {
 class CatAudio {
   private ctx: AudioContext | null = null;
   private enabled = true;
+  private voiceProfile: 'cat' | 'twinkle' = 'cat';
+  private lastTwinklePurrChimeAt = 0;
   private idlePurrEnabled = false;
   private typingSoundEnabled = false;
   private masterVolume = 1.0;
@@ -175,6 +177,216 @@ class CatAudio {
       this.stopTailPokeYowl();
       this.stopHandoverYowl();
       this.teardownIfAllSilent();
+    }
+  }
+
+  public setVoiceProfile(profile: 'cat' | 'twinkle'): void {
+    if (this.voiceProfile === profile) return;
+    this.voiceProfile = profile;
+    if (profile === 'twinkle') {
+      this.setPurrIntensity(0);
+      this.stopTailPokeYowl();
+    }
+  }
+
+  private playMusicBoxNote(
+    ctx: AudioContext,
+    out: AudioNode,
+    freq: number,
+    startAt: number,
+    dur: number,
+    gain: number,
+  ): void {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, startAt);
+    g1.gain.setValueAtTime(0.0001, startAt);
+    g1.gain.linearRampToValueAtTime(gain, startAt + 0.01);
+    g1.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+
+    // Delicate octave bell shimmer for celesta / music-box warmth
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, startAt);
+    g2.gain.setValueAtTime(0.0001, startAt);
+    g2.gain.linearRampToValueAtTime(gain * 0.26, startAt + 0.006);
+    g2.gain.exponentialRampToValueAtTime(0.0001, startAt + Math.min(dur * 0.55, 0.16));
+
+    osc1.connect(g1);
+    g1.connect(out);
+    osc2.connect(g2);
+    g2.connect(out);
+    osc1.start(startAt);
+    osc2.start(startAt);
+    osc1.stop(startAt + dur + 0.02);
+    osc2.stop(startAt + Math.min(dur * 0.6, 0.18) + 0.02);
+    osc1.onended = () => {
+      try {
+        osc1.disconnect();
+        osc2.disconnect();
+        g1.disconnect();
+        g2.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }
+
+  /** Bright twinkling star-bell chime (hat-tip star tap, curious head tilt, gentle wake). */
+  public playTwinkleStarBell(soft = false): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.006;
+      if (soft) {
+        this.playMusicBoxNote(ctx, out, 1046.5, t0, 0.22, 0.052); // C6
+        this.playMusicBoxNote(ctx, out, 1318.5, t0 + 0.075, 0.28, 0.048); // E6
+      } else {
+        this.playMusicBoxNote(ctx, out, 1046.5, t0, 0.22, 0.068); // C6
+        this.playMusicBoxNote(ctx, out, 1318.5, t0 + 0.065, 0.24, 0.065); // E6
+        this.playMusicBoxNote(ctx, out, 1567.98, t0 + 0.13, 0.36, 0.072); // G6
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Warm dreamy music-box triad for petting, chin scratch, and happy celebrations. */
+  public playTwinkleHappy(warm = false): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      const notes = warm
+        ? [
+            { f: 523.25, d: 0.0, l: 0.24, g: 0.046 }, // C5
+            { f: 659.25, d: 0.075, l: 0.26, g: 0.052 }, // E5
+            { f: 783.99, d: 0.15, l: 0.34, g: 0.054 }, // G5
+          ]
+        : [
+            { f: 659.25, d: 0.0, l: 0.20, g: 0.058 }, // E5
+            { f: 783.99, d: 0.065, l: 0.22, g: 0.062 }, // G5
+            { f: 1046.5, d: 0.13, l: 0.32, g: 0.068 }, // C6
+          ];
+      for (const n of notes) {
+        this.playMusicBoxNote(ctx, out, n.f, t0 + n.d, n.l, n.g);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Cute soft plush "boop-pop" when poking Twinkle's belly. */
+  public playTwinkleBoopPop(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.006;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420, t0);
+      osc.frequency.exponentialRampToValueAtTime(710, t0 + 0.05);
+      osc.frequency.exponentialRampToValueAtTime(540, t0 + 0.12);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.068, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.145);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Adorable pouting two-syllable soft humming "wu-hm~" when Twinkle gets grumpy/cross. */
+  public playTwinkleGrumpy(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      const syllables = [
+        { delay: 0.0, f0: 390, f1: 305, dur: 0.14, gain: 0.066 },
+        { delay: 0.155, f0: 335, f1: 235, dur: 0.21, gain: 0.072 },
+      ];
+      for (const s of syllables) {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(s.f0, t0 + s.delay);
+        osc.frequency.exponentialRampToValueAtTime(s.f1, t0 + s.delay + s.dur);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1150, t0 + s.delay);
+        g.gain.setValueAtTime(0.0001, t0 + s.delay);
+        g.gain.linearRampToValueAtTime(s.gain, t0 + s.delay + 0.022);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + s.delay + s.dur);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(out);
+        osc.start(t0 + s.delay);
+        osc.stop(t0 + s.delay + s.dur + 0.02);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            lp.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Whisper-soft sleepy descending sigh for Twinkle's cozy yawn. */
+  public playTwinkleYawn(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.01;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(495, t0);
+      osc.frequency.exponentialRampToValueAtTime(540, t0 + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(310, t0 + 0.62);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.038, t0 + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.65);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.68);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore
     }
   }
 
@@ -1019,6 +1231,20 @@ class CatAudio {
   public setPurrIntensity(intensity: number, tone: 'normal' | 'chin' | 'knead' = 'normal'): void {
     const toneAllowed = tone === 'knead' ? this.idlePurrEnabled : this.enabled;
     const target = toneAllowed && !this.isEffectivelyMuted() ? Math.max(0, Math.min(1, intensity)) : 0;
+    if (this.voiceProfile === 'twinkle') {
+      if (this.purrSource) {
+        this.stopPurrSource();
+      }
+      this.currentIntensity = 0;
+      if (target > 0.25) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (now - this.lastTwinklePurrChimeAt > 1200) {
+          this.lastTwinklePurrChimeAt = now;
+          this.playTwinkleHappy(tone === 'chin' || tone === 'knead');
+        }
+      }
+      return;
+    }
     if (target <= 0.01 && !this.graphReady) return;
     if (Math.abs(target - this.currentIntensity) < 0.005 && tone === this.currentPurrTone) return;
     const wasSilent = this.currentIntensity <= 0.01;
@@ -1060,6 +1286,76 @@ class CatAudio {
   public playBoopSneeze(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
+
+    if (this.voiceProfile === 'twinkle') {
+      try {
+        const out = this.getMasterOutput(ctx);
+        const t0 = ctx.currentTime + 0.008;
+        // 1) Cute soft bubbly "boop!" pop
+        const pop = ctx.createOscillator();
+        const pg = ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(560, t0);
+        pop.frequency.exponentialRampToValueAtTime(880, t0 + 0.045);
+        pop.frequency.exponentialRampToValueAtTime(520, t0 + 0.11);
+        pg.gain.setValueAtTime(0.0001, t0);
+        pg.gain.linearRampToValueAtTime(0.072, t0 + 0.012);
+        pg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+        pop.connect(pg);
+        pg.connect(out);
+        pop.start(t0);
+        pop.stop(t0 + 0.14);
+        pop.onended = () => {
+          try { pop.disconnect(); pg.disconnect(); } catch { /* ignore */ }
+        };
+
+        // 2) Tiny sweet airy "啾~!" sneeze chirp (~0.34s later)
+        const sT = t0 + 0.34;
+        const chirp = ctx.createOscillator();
+        const cg = ctx.createGain();
+        chirp.type = 'sine';
+        chirp.frequency.setValueAtTime(1180, sT);
+        chirp.frequency.exponentialRampToValueAtTime(640, sT + 0.13);
+        cg.gain.setValueAtTime(0.0001, sT);
+        cg.gain.linearRampToValueAtTime(0.068, sT + 0.012);
+        cg.gain.exponentialRampToValueAtTime(0.0001, sT + 0.14);
+        chirp.connect(cg);
+        cg.connect(out);
+        chirp.start(sT);
+        chirp.stop(sT + 0.16);
+        chirp.onended = () => {
+          try { chirp.disconnect(); cg.disconnect(); } catch { /* ignore */ }
+        };
+
+        const bufLen = Math.max(1, Math.floor(ctx.sampleRate * 0.11));
+        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufLen; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.42));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(3400, sT);
+        bp.Q.setValueAtTime(2.0, sT);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, sT);
+        ng.gain.linearRampToValueAtTime(0.048, sT + 0.012);
+        ng.gain.exponentialRampToValueAtTime(0.0001, sT + 0.105);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(out);
+        src.start(sT);
+        src.stop(sT + 0.12);
+        src.onended = () => {
+          try { src.disconnect(); bp.disconnect(); ng.disconnect(); } catch { /* ignore */ }
+        };
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     try {
       const t0 = ctx.currentTime + 0.008;
@@ -1297,19 +1593,30 @@ class CatAudio {
     if (!ctx) return;
 
     try {
+      const out = this.getMasterOutput(ctx);
       const t0 = ctx.currentTime + 0.005;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(165, t0);
-      osc.frequency.exponentialRampToValueAtTime(88, t0 + 0.095);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.08, t0 + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      if (this.voiceProfile === 'twinkle') {
+        osc.frequency.setValueAtTime(220, t0);
+        osc.frequency.exponentialRampToValueAtTime(118, t0 + 0.055);
+        osc.frequency.exponentialRampToValueAtTime(175, t0 + 0.12);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.075, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.135);
+        this.playMusicBoxNote(ctx, out, 1046.5, t0 + 0.03, 0.16, 0.030);
+      } else {
+        osc.frequency.setValueAtTime(165, t0);
+        osc.frequency.exponentialRampToValueAtTime(88, t0 + 0.095);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.08, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      }
       osc.connect(g);
-      g.connect(this.getMasterOutput(ctx));
+      g.connect(out);
       osc.start(t0);
-      osc.stop(t0 + 0.125);
+      osc.stop(t0 + 0.145);
       osc.onended = () => {
         try {
           osc.disconnect();
@@ -1337,12 +1644,23 @@ class CatAudio {
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
       const g = ctx.createGain();
+      const out = this.getMasterOutput(ctx);
 
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(610, t0);
-      osc.frequency.exponentialRampToValueAtTime(410, t0 + 0.16);
-      osc.frequency.exponentialRampToValueAtTime(490, t0 + 0.28);
-      osc.frequency.exponentialRampToValueAtTime(320, t0 + dur);
+      if (this.voiceProfile === 'twinkle') {
+        osc.frequency.setValueAtTime(784, t0);
+        osc.frequency.exponentialRampToValueAtTime(523, t0 + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(659, t0 + 0.30);
+        osc.frequency.exponentialRampToValueAtTime(440, t0 + dur);
+        this.playMusicBoxNote(ctx, out, 1318.5, t0 + 0.04, 0.16, 0.032);
+        this.playMusicBoxNote(ctx, out, 1174.66, t0 + 0.18, 0.18, 0.030);
+        this.playMusicBoxNote(ctx, out, 987.77, t0 + 0.32, 0.22, 0.028);
+      } else {
+        osc.frequency.setValueAtTime(610, t0);
+        osc.frequency.exponentialRampToValueAtTime(410, t0 + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(490, t0 + 0.28);
+        osc.frequency.exponentialRampToValueAtTime(320, t0 + dur);
+      }
 
       lfo.type = 'sine';
       lfo.frequency.setValueAtTime(12.5, t0);
@@ -1385,6 +1703,27 @@ class CatAudio {
   public playAgentNotice(kind: 'done' | 'waiting' | 'error'): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
+
+    if (this.voiceProfile === 'twinkle') {
+      try {
+        const out = this.getMasterOutput(ctx);
+        const t0 = ctx.currentTime + 0.01;
+        if (kind === 'done') {
+          this.playMusicBoxNote(ctx, out, 783.99, t0, 0.20, 0.068);
+          this.playMusicBoxNote(ctx, out, 1046.5, t0 + 0.08, 0.24, 0.072);
+          this.playMusicBoxNote(ctx, out, 1318.5, t0 + 0.16, 0.34, 0.074);
+        } else if (kind === 'waiting') {
+          this.playMusicBoxNote(ctx, out, 880.0, t0, 0.20, 0.056);
+          this.playMusicBoxNote(ctx, out, 1046.5, t0 + 0.09, 0.28, 0.058);
+        } else {
+          this.playMusicBoxNote(ctx, out, 659.25, t0, 0.18, 0.058);
+          this.playMusicBoxNote(ctx, out, 523.25, t0 + 0.11, 0.24, 0.058);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     const notes: Array<{ freq: number; delay: number; dur: number; gain: number }> =
       kind === 'done'
@@ -1550,6 +1889,25 @@ class CatAudio {
   public playTreatFinish(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
+
+    if (this.voiceProfile === 'twinkle') {
+      try {
+        const out = this.getMasterOutput(ctx);
+        const t0 = ctx.currentTime + 0.01;
+        const notes = [
+          { f: 523.25, d: 0.0, l: 0.20, g: 0.060 },
+          { f: 659.25, d: 0.07, l: 0.22, g: 0.064 },
+          { f: 783.99, d: 0.14, l: 0.24, g: 0.068 },
+          { f: 1046.5, d: 0.22, l: 0.38, g: 0.076 },
+        ];
+        for (const n of notes) {
+          this.playMusicBoxNote(ctx, out, n.f, t0 + n.d, n.l, n.g);
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     try {
       const out = this.getMasterOutput(ctx);

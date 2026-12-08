@@ -435,6 +435,12 @@ export class KuroCatEngine {
   private isSpritePet(id: string = this.catBreed): boolean {
     return id === 'dafeiyu' || id === 'twinkle';
   }
+  private hasRichEmotions(id: string = this.catBreed): boolean {
+    return id !== 'dafeiyu';
+  }
+  private twinkleStarTapAt = -10000;
+  private twinkleBodyPokeTimes: number[] = [];
+  private boopSneezeFiredAt = -10000;
   private readonly plazaSprite2d = new PlazaSprite2DRenderer();
   private readonly nameTag2d = new CatNameTag2D();
   private catTail = {
@@ -546,7 +552,7 @@ export class KuroCatEngine {
   // ---- Interactive "喂猫条" (Churu Cat Treat) Public API & 2D Engine ----
 
   public startTreatMode(flavor?: TreatFlavor): void {
-    if (this.isSpritePet()) return;
+    if (this.catBreed === 'dafeiyu') return;
     if (flavor) {
       this.treatFlavor = flavor;
     }
@@ -644,6 +650,10 @@ export class KuroCatEngine {
   }
 
   private getTreatMouth2D(): { x: number; y: number } {
+    if (this.catBreed === 'twinkle') {
+      const lm = this.dafeiyu.getTwinkleLandmarks(performance.now(), this.buildDaFeiYuLayout());
+      return { x: lm.mouth.x, y: lm.mouth.y };
+    }
     if (this.isSpritePet()) {
       return { x: this.catCenterX, y: this.catTopY + this.catHeight * 0.44 };
     }
@@ -1332,6 +1342,16 @@ export class KuroCatEngine {
     body: { x: number; y: number; rx: number; ry: number };
     tailPts: Vec2[];
   } {
+    if (this.catBreed === 'twinkle') {
+      const pivotX = this.getDafeiyuPivotX();
+      return {
+        nose: { x: pivotX + 22, y: 208, rx: 28, ry: 22 },
+        chin: { x: pivotX + 18, y: 242, rx: 38, ry: 20 },
+        head: { x: pivotX + 8, y: 174, rx: 78, ry: 96 },
+        body: { x: pivotX + 10, y: 294, rx: 68, ry: 56 },
+        tailPts: [],
+      };
+    }
     if (this.isSpritePet()) {
       const pivotX = this.getDafeiyuPivotX();
       return {
@@ -1365,7 +1385,7 @@ export class KuroCatEngine {
   }
 
   public hitTestCatZoneLogical(lx: number, ly: number): CatHitZone {
-    if (this.isSpritePet()) {
+    if (this.catBreed === 'dafeiyu') {
       if (this.peekAmount > 0.35) {
         const pivotX = this.getDafeiyuPivotX();
         const pivotY = 176;
@@ -1374,6 +1394,16 @@ export class KuroCatEngine {
         if (dx * dx + dy * dy <= 1.0) {
           return 'head';
         }
+      }
+      return null;
+    }
+    if (this.catBreed === 'twinkle' && this.peekAmount > 0.35) {
+      const pivotX = this.getDafeiyuPivotX();
+      const pivotY = 176;
+      const dx = (lx - pivotX) / 94;
+      const dy = (ly - pivotY) / 104;
+      if (dx * dx + dy * dy <= 1.0) {
+        return 'head';
       }
       return null;
     }
@@ -1444,6 +1474,10 @@ export class KuroCatEngine {
     this.curiousUntil = now + 2800;
     this.nameTag2d.triggerGlint();
     this.nameTag2d.kick(1.15);
+    if (this.catBreed === 'twinkle') {
+      this.twinkleStarTapAt = now;
+      catAudio.playTwinkleStarBell(false);
+    }
     const head = this.spinePoint(0.20, 0);
     for (const s of [-1, 1] as const) {
       this.fxParticles.push({
@@ -1472,6 +1506,22 @@ export class KuroCatEngine {
 
   public onCatTapAtClientPoint(clientX: number, clientY: number): CatHitZone {
     if (this.treatActive) return null;
+    if (this.catBreed === 'twinkle' && !this.privacyMode && this.peekAmount < 0.35) {
+      const pt = this.clientToLogical(clientX, clientY);
+      if (pt) {
+        const now = performance.now();
+        const lm = this.dafeiyu.getTwinkleLandmarks(now, this.buildDaFeiYuLayout());
+        if (Math.hypot(pt.x - lm.starTip.x, pt.y - lm.starTip.y) <= 32) {
+          this.wakeCat(now, 'gentle');
+          this.twinkleStarTapAt = now;
+          this.curiousUntil = Math.max(this.curiousUntil, now + 1800);
+          this.squashSpring.kick(-1.9);
+          catAudio.playTwinkleStarBell(false);
+          this.wakeAction(now);
+          return 'head';
+        }
+      }
+    }
     const zone = this.hitTestCatZoneAtClientPoint(clientX, clientY);
     if (!zone || this.privacyMode) return zone;
     this.applyRemoteTap(zone);
@@ -1483,7 +1533,7 @@ export class KuroCatEngine {
     if (zone === 'tail') {
       this.triggerTailPokeDemo();
     } else if (zone === 'nose' || zone === 'head' || zone === 'chin') {
-      if (this.isSpritePet()) {
+      if (this.catBreed === 'dafeiyu') {
         this.wakeCat(performance.now(), 'gentle');
         this.petEnergy = Math.max(this.petEnergy, 0.72);
         this.squashSpring.kick(1.2);
@@ -1493,18 +1543,31 @@ export class KuroCatEngine {
         this.triggerBoopDemo();
       }
     } else if (zone === 'body') {
-      this.wakeCat(performance.now(), 'gentle');
+      const now = performance.now();
+      this.wakeCat(now, 'gentle');
       this.squashSpring.kick(1.8);
-      if (Math.random() < 0.5) this.earTwitchLeft = 1;
-      else this.earTwitchRight = 1;
-      this.wakeAction();
+      if (this.catBreed === 'twinkle') {
+        this.twinkleBodyPokeTimes = this.twinkleBodyPokeTimes.filter((t) => now - t < 5500);
+        this.twinkleBodyPokeTimes.push(now);
+        if (this.twinkleBodyPokeTimes.length >= 3) {
+          this.twinkleBodyPokeTimes = [];
+          this.triggerCrossDemo();
+        } else {
+          catAudio.playTwinkleBoopPop();
+          this.dafeiyu.onPrivacyTyping();
+        }
+      } else {
+        if (Math.random() < 0.5) this.earTwitchLeft = 1;
+        else this.earTwitchRight = 1;
+      }
+      this.wakeAction(now);
     }
   }
 
   public applyRemotePet(zone: 'head' | 'chin', _petX = 0): void {
     if (this.privacyMode || this.treatActive) return;
     const now = performance.now();
-    if (zone === 'chin' && !this.isSpritePet()) {
+    if (zone === 'chin' && this.hasRichEmotions()) {
       this.chinScratchEnergy = Math.min(1.4, Math.max(this.chinScratchEnergy + 0.42, 0.92));
       this.nextHeartAt = Math.min(this.nextHeartAt, now + 140);
     } else {
@@ -1559,7 +1622,7 @@ export class KuroCatEngine {
     const clampedY = Math.max(-2.8, Math.min(2.8, velY));
     this.scruffDragVelX = this.scruffDragVelX * 0.40 + clampedX * 0.60;
     this.scruffSwingSpring.kick(-clampedX * 2.1);
-    if (!this.isSpritePet() && !this.privacyMode) {
+    if (this.hasRichEmotions() && !this.privacyMode) {
       this.recordScruffShake(clampedX, clampedY, performance.now());
     }
     this.wakeAction();
@@ -1830,6 +1893,7 @@ export class KuroCatEngine {
     if (resolved.breed === 'dafeiyu' || resolved.breed === 'twinkle') {
       this.dafeiyu.setVariant(resolved.breed);
     }
+    catAudio.setVoiceProfile(resolved.breed === 'twinkle' ? 'twinkle' : 'cat');
     this.customSkin = resolved.customSkin;
     this.clearGradCache();
     if (this.customSkin?.tailHidden) {
@@ -1838,7 +1902,7 @@ export class KuroCatEngine {
       this.tailLastPokePts = [];
       this.liveTailCurvePts = [];
     }
-    if (resolved.species === 'other') {
+    if (resolved.species === 'other' && resolved.breed !== 'twinkle') {
       catAudio.setPurrIntensity(0);
       if (this.treatActive) {
         this.stopTreatMode();
@@ -2065,6 +2129,45 @@ export class KuroCatEngine {
       is108: this.keyboardLayout === '108',
       keyboardLayout: this.keyboardLayout,
       peekAmount: Math.max(0, Math.min(1, this.peekAmount)),
+      emotion:
+        this.catBreed === 'twinkle'
+          ? {
+              sleepAmount: this.sleepAmount,
+              asleep: this.asleep,
+              crossAmount: this.crossAmount,
+              crossHuffDir: this.crossHuffDir,
+              curiousAmount: Math.min(1, this.curiousAmount),
+              boopAmount: this.boopAmount,
+              boopCrossEye: this.boopCrossEye,
+              boopShake: this.boopShake,
+              chinAmount: this.chinAmount,
+              dizzyAmount: this.dizzyAmount,
+              dizzyPhase: this.dizzyPhase,
+              dizzyWobblePhase: this.dizzyWobblePhase,
+              dizzyStarPhase: this.dizzyStarPhase,
+              scruffAmount: Math.min(1, this.scruffAmount),
+              scruffSwing: this.scruffSwing,
+              dozeLidClose: this.dozeLidClose,
+              dozeNod: this.dozeNod,
+              yawnAmount: this.yawnAmount,
+              stretchAmount: this.stretchAmount,
+              groomAmount: this.groomAmount,
+              groomSide: this.idleAct?.kind === 'groom' ? this.idleAct.side : 1,
+              kneadAmount: this.kneadAmount,
+              kneadPhase: this.kneadPhase,
+              treatActive: this.treatActive,
+              treatPhase: this.treatPhase,
+              treatTipX: this.treatTipX,
+              treatTipY: this.treatTipY,
+              treatLickAmt: this.treatLickAmt,
+              treatLickPhase: this.treatLickPhase,
+              treatBlissAmt: this.treatBlissAmt,
+              treatImpatientAmt: this.treatImpatientAmt,
+              starTapFlash: Math.max(0, 1 - (performance.now() - this.twinkleStarTapAt) / 720),
+              bodyBounce: this.squashSpring.x,
+              sneezeFiredAt: this.boopSneezeFiredAt,
+            }
+          : undefined,
     };
   }
 
@@ -2792,6 +2895,7 @@ export class KuroCatEngine {
       Boolean(this.fishing2dHook) ||
       this.treatPopScale > 0.01 ||
       this.treatBlissAmt > 0.01 ||
+      now - this.twinkleStarTapAt < 900 ||
       peekTransitioning ||
       (this.sleepAmount > 0.02 && this.sleepAmount < 0.98) ||
       (this.privacyClose > 0.01 && this.privacyClose < 0.99) ||
@@ -3086,7 +3190,7 @@ export class KuroCatEngine {
   }
 
   private pokeAnnoy(amount: number, now: number): void {
-    if (this.isSpritePet() || this.privacyMode) return;
+    if (!this.hasRichEmotions() || this.privacyMode) return;
     if (this.isCross || now < this.crossCooldownUntil) return;
     this.annoy = Math.max(0, Math.min(1, this.annoy + amount));
     this.lastPokeAt = now;
@@ -3118,7 +3222,7 @@ export class KuroCatEngine {
     if (
       mode === 'abrupt' &&
       recentlyWoken &&
-      !this.isSpritePet() &&
+      this.hasRichEmotions() &&
       !this.privacyMode &&
       this.petEnergy < 0.15 &&
       !this.isCross
@@ -3132,11 +3236,14 @@ export class KuroCatEngine {
       this.annoy = Math.max(this.annoy, 0.44);
       this.lastPokeAt = now - 1200;
       this.wakeAt = -10000;
+      if (this.catBreed === 'twinkle') {
+        catAudio.playTwinkleGrumpy();
+      }
     }
   }
 
   private recordPointerSpeed(nx: number, ny: number, now: number): void {
-    if (this.isSpritePet() || this.privacyMode) return;
+    if (!this.hasRichEmotions() || this.privacyMode) return;
     const gapMs = now - this.lastPointerSampleAt;
     if (
       this.lastPointerSampleX !== null &&
@@ -3170,12 +3277,15 @@ export class KuroCatEngine {
     this.curiousUntil = now + durationMs;
     this.curiousSpring.kick(2.4);
     this.earPerkSpring.kick(2.2);
+    if (this.catBreed === 'twinkle') {
+      catAudio.playTwinkleStarBell(true);
+    }
   }
 
   /** Interactive demo trigger: immediately shows airplane ears + 3-beat grumpy tail desk-thump! */
   public triggerCrossDemo(): void {
     const now = performance.now();
-    if (this.isSpritePet()) {
+    if (this.catBreed === 'dafeiyu') {
       this.wakeCat(now, 'gentle');
       this.petEnergy = 0;
       this.squashSpring.kick(-1.5);
@@ -3206,6 +3316,9 @@ export class KuroCatEngine {
     this.thumpPhase = 0;
     this.crossSpring.kick(2.6);
     this.earPerkSpring.kick(-1.8);
+    if (this.catBreed === 'twinkle') {
+      catAudio.playTwinkleGrumpy();
+    }
     this.wakeAction(now);
   }
 
@@ -3231,6 +3344,9 @@ export class KuroCatEngine {
     this.annoy = 0;
     this.curiousUntil = -10000;
     this.petEnergy = Math.max(this.petEnergy, Math.min(3.5, 0.8 + durationMs / 1000));
+    if (this.catBreed === 'twinkle') {
+      catAudio.playTwinkleHappy(false);
+    }
   }
 
   /** AI Companion trigger: gently wakes up the cat from sleep and clears transient expressions. */
@@ -3289,6 +3405,9 @@ export class KuroCatEngine {
   /** Interactive demo trigger: big cozy feline yawn ("打哈欠") with round pink mouth & tongue! */
   public triggerYawnDemo(): void {
     this.startIdleVignette('yawn', 2500);
+    if (this.catBreed === 'twinkle') {
+      catAudio.playTwinkleYawn();
+    }
   }
 
   /** Interactive demo trigger: big satisfying keyboard stretch ("伸懒腰")! */
@@ -3323,7 +3442,7 @@ export class KuroCatEngine {
 
   /** Interactive dizzy trigger: spinning spiral eyes + orbiting golden stars + wobbly head! */
   public triggerDizzyDemo(durationMs = 3800): void {
-    if (this.isSpritePet() || this.privacyMode) return;
+    if (!this.hasRichEmotions() || this.privacyMode) return;
     const now = performance.now();
     this.wakeCat(now, 'gentle');
     this.wakeAt = -10000;
@@ -3360,7 +3479,7 @@ export class KuroCatEngine {
   /** Interactive demo trigger: nose boop -> adorable cross-eyed stare + tiny kitten sneeze! */
   public triggerBoopDemo(): void {
     if (this.privacyMode) return;
-    if (this.isSpritePet()) {
+    if (this.catBreed === 'dafeiyu') {
       this.triggerHappyDemo(1200);
       this.squashSpring.kick(-1.3);
       return;
@@ -3401,7 +3520,7 @@ export class KuroCatEngine {
   /** Interactive demo trigger: blissful chin scratch with lifted chin, hearts & warm deeper purr! */
   public triggerChinScratchDemo(durationMs = 2800): void {
     if (this.privacyMode) return;
-    if (this.isSpritePet()) {
+    if (this.catBreed === 'dafeiyu') {
       this.triggerHappyDemo(durationMs);
       return;
     }
@@ -3414,6 +3533,9 @@ export class KuroCatEngine {
     this.curiousUntil = -10000;
     this.chinScratchEnergy = Math.max(this.chinScratchEnergy, Math.min(3.5, 0.9 + durationMs / 1100));
     this.nextHeartAt = Math.min(this.nextHeartAt, now + 80);
+    if (this.catBreed === 'twinkle') {
+      catAudio.playTwinkleHappy(true);
+    }
     this.wakeAction(now);
   }
 
@@ -4353,7 +4475,7 @@ export class KuroCatEngine {
       (now - this.lastAnyKeyAt < 650 ||
         this.heldKeys.size > 0 ||
         this.catTail.heldVks.size > 0);
-    const isCatMode = !this.isSpritePet();
+    const isCatMode = this.hasRichEmotions();
 
     // 1) Alive cat emotional states: sleep (loaf + Zzz), curious (laser-pointer eyes), annoy -> cross (airplane ears + tail desk-thump),
     //    rich idle vignettes (doze, yawn, stretch, groom, knead), scruffed drag, boop, chin scratch & tail poke!
@@ -4404,6 +4526,7 @@ export class KuroCatEngine {
         : 0;
     if (boopActive && boopElapsed >= 0.42 && !this.boopSneezeFired) {
       this.boopSneezeFired = true;
+      this.boopSneezeFiredAt = now;
       this.squashSpring.kick(2.6);
       const headPt = this.spinePoint(0.24, 0);
       for (const s of [-1, 0, 1] as const) {
@@ -4550,6 +4673,9 @@ export class KuroCatEngine {
           this.thumpPhase = 0;
           this.curiousUntil = -10000;
           this.idleAct = null;
+          if (this.catBreed === 'twinkle') {
+            catAudio.playTwinkleGrumpy();
+          }
         }
       }
     } else {
@@ -4604,6 +4730,9 @@ export class KuroCatEngine {
         this.yawnDoneThisIdle = true;
         this.idleAct = { kind: 'yawn', t0: now, dur: 2500, side: Math.random() < 0.5 ? -1 : 1 };
         this.nextIdleActAt = now + 4200;
+        if (this.catBreed === 'twinkle') {
+          catAudio.playTwinkleYawn();
+        }
         this.wakeAmbient(now);
       } else if (now >= this.nextIdleActAt && idleMs > 2600) {
         const pool: IdleFidget['kind'][] =
@@ -4888,7 +5017,7 @@ export class KuroCatEngine {
     this.squintAmount += (wantSquint - this.squintAmount) * (1 - Math.exp(-12 * dt));
     const wantPrivacy = this.privacyMode ? 1 : 0;
     this.privacyClose += (wantPrivacy - this.privacyClose) * (1 - Math.exp(-14 * dt));
-    if (!this.isSpritePet() && !this.privacyMode && !scruffWanted && !dizzyActive) {
+    if (this.hasRichEmotions() && !this.privacyMode && !scruffWanted && !dizzyActive) {
       if (this.treatPhase === 'licking') {
         catAudio.setPurrIntensity(0.76, 'normal');
       } else if (this.chinAmount > 0.25) {
