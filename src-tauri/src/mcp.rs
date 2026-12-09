@@ -280,6 +280,13 @@ fn normalize_action(raw: &str) -> Option<&'static str> {
         "sleep" | "nap" | "zzz" => Some("sleep"),
         "wake" | "wakeup" => Some("wake"),
         "tail_pat" | "tail" | "slap" => Some("tail_pat"),
+        "knit" | "knitting" => Some("knit"),
+        "trumpet" | "horn" => Some("trumpet"),
+        "starhold" | "star_hold" | "star" => Some("starhold"),
+        "tea" | "drink" | "cocoa" | "milktea" => Some("tea"),
+        "bubbles" | "bubble" => Some("bubbles"),
+        "idle_random" | "random_idle" | "idle_show" => Some("idle_random"),
+        "toggle_santa_hat" | "santa_hat" => Some("toggle_santa_hat"),
         _ => None,
     }
 }
