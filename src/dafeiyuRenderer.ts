@@ -1197,9 +1197,9 @@ export class DaFeiYuRenderer {
         const liftL = Math.sin(cyc) * 3.8;
         const liftR = Math.cos(cyc) * 4.2;
         lTargetX = midX - 24 + stitchX;
-        lTargetY = midY + 20 + liftL;
+        lTargetY = midY + 14 + liftL;
         rTargetX = midX + 24 - stitchX;
-        rTargetY = midY + 20 + liftR;
+        rTargetY = midY + 14 + liftR;
       } else if (em.idleShowKind === 'trumpet') {
         const mouthPt = g.spritePointToWorld(0.587, 0.577);
         const sway = Math.sin(p * 3.6) * 0.08;
@@ -2263,21 +2263,25 @@ export class DaFeiYuRenderer {
           }
         } else {
           const bg = ctx.createRadialGradient(p.x - r * 0.3, p.y - r * 0.3, r * 0.1, p.x, p.y, r);
-          bg.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
-          bg.addColorStop(0.55, `hsla(${hue}, 90%, 82%, 0.24)`);
-          bg.addColorStop(0.84, `hsla(${(hue + 95) % 360}, 92%, 75%, 0.48)`);
-          bg.addColorStop(1, `hsla(${(hue + 185) % 360}, 90%, 72%, 0.72)`);
+          bg.addColorStop(0, 'rgba(255, 255, 255, 0.80)');
+          bg.addColorStop(0.45, `hsla(${hue}, 95%, 82%, 0.38)`);
+          bg.addColorStop(0.78, `hsla(${(hue + 95) % 360}, 95%, 76%, 0.64)`);
+          bg.addColorStop(1, `hsla(${(hue + 190) % 360}, 95%, 74%, 0.88)`);
           ctx.fillStyle = bg;
           ctx.beginPath();
           ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = `hsla(${(hue + 40) % 360}, 85%, 86%, 0.78)`;
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = `hsla(${(hue + 40) % 360}, 92%, 88%, 0.90)`;
+          ctx.lineWidth = 1.45;
           ctx.stroke();
-          // Glossy crescent highlight
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          // Glossy crescent highlight + secondary shimmer dot
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
           ctx.beginPath();
-          ctx.ellipse(p.x - r * 0.36, p.y - r * 0.34, r * 0.28, r * 0.14, -0.65, 0, Math.PI * 2);
+          ctx.ellipse(p.x - r * 0.34, p.y - r * 0.34, r * 0.30, r * 0.15, -0.65, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `hsla(${(hue + 140) % 360}, 100%, 88%, 0.78)`;
+          ctx.beginPath();
+          ctx.arc(p.x + r * 0.32, p.y + r * 0.32, Math.max(1.2, r * 0.13), 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (p.kind === 'sparkle') {
@@ -2493,17 +2497,17 @@ export class DaFeiYuRenderer {
     ctx.globalAlpha *= a;
 
     if (kind === 'knit') {
-      const yarnX = Math.max(34, g.charCenterX - 92);
-      const yarnY = Math.min(layout.kbCenterY + 6, shL.y + 42);
+      const yarnX = Math.max(54, g.charCenterX - 76);
+      const yarnY = Math.min(layout.kbCenterY - 2, shL.y + 34);
       const workX = midX + 2;
-      const workY = midY + 20;
+      const workY = midY + 12;
       const cyc = p * 4.4;
       const tug = Math.sin(cyc) * 2.8;
       const stage = em.knitStage ?? 0;
       const prog = Math.max(0, Math.min(1, em.knitProgress ?? 0));
 
       if (layer === 'back') {
-        // 1) Cozy red wool yarn ball resting on left side of desk (faithful to 3D knitting cat!)
+        // 1) Cozy red wool yarn ball resting cleanly beside Twinkle (faithful to 3D knitting cat!)
         ctx.save();
         ctx.translate(yarnX, yarnY);
         ctx.scale(popScale, popScale);
@@ -2559,59 +2563,63 @@ export class DaFeiYuRenderer {
         ctx.lineWidth = 2.8;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(yarnX + 14 * popScale, yarnY + 4 * popScale);
+        ctx.moveTo(yarnX + 14 * popScale, yarnY + 3 * popScale);
         ctx.quadraticCurveTo(
-          (yarnX + workX) * 0.5 - 6,
-          yarnY + 14 + tug * 0.7,
-          workX - 16,
-          workY + 6,
+          (yarnX + workX) * 0.5 - 4,
+          yarnY + 12 + tug * 0.7,
+          workX - 15,
+          workY + 5,
         );
         ctx.stroke();
         ctx.strokeStyle = 'rgba(255, 170, 182, 0.45)';
         ctx.lineWidth = 1.0;
         ctx.stroke();
         ctx.restore();
-
-        // 3) Bamboo knitting needles crossing cleanly behind the knit cap
+      } else if (layer === 'front') {
+        // 3) Crisp honey-bamboo knitting needles criss-crossing visibly through Twinkle's hands & knit hat!
         const drawNeedle = (side: -1 | 1) => {
-          const swing = side < 0 ? Math.sin(cyc) * 0.08 : -Math.cos(cyc) * 0.08;
+          const swing = side < 0 ? Math.sin(cyc) * 0.09 : -Math.cos(cyc) * 0.09;
           ctx.save();
-          ctx.translate(workX, workY + 2);
-          ctx.rotate((side < 0 ? 0.46 : -0.46) + swing);
+          ctx.translate(workX, workY + 1);
+          ctx.rotate((side < 0 ? -0.52 : 0.52) + swing);
           ctx.scale(popScale, popScale);
-          const x0 = side * 38;
-          const x1 = -side * 24;
+          const xOuter = side * 44;
+          const xTip = -side * 34;
           ctx.strokeStyle = '#7a471b';
           ctx.lineWidth = 5.4;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(x0, 0);
-          ctx.lineTo(x1, 0);
+          ctx.moveTo(xOuter, 0);
+          ctx.lineTo(xTip, 0);
           ctx.stroke();
-          ctx.strokeStyle = '#ebc587';
+          ctx.strokeStyle = '#f0cc8e';
           ctx.lineWidth = 2.8;
           ctx.beginPath();
-          ctx.moveTo(x0, 0);
-          ctx.lineTo(x1, 0);
+          ctx.moveTo(xOuter, 0);
+          ctx.lineTo(xTip, 0);
           ctx.stroke();
-          // Cute crimson wooden stopper bead on outer needle end
-          ctx.fillStyle = '#e23347';
+          // Cute crimson wooden stopper bead on outer upper end of each needle
+          ctx.fillStyle = '#e53348';
           ctx.strokeStyle = '#68101c';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(x0, 0, 4.2, 0, Math.PI * 2);
+          ctx.arc(xOuter, 0, 4.4, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 224, 228, 0.65)';
+          ctx.beginPath();
+          ctx.arc(xOuter - 1.2, -1.2, 1.3, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         };
         drawNeedle(-1);
         drawNeedle(1);
-      } else if (layer === 'front') {
-        // 4) Growing red-and-white plush knitted Santa hat held right between Twinkle's hands!
-        const visualGrow = Math.max(0.28, Math.min(1, 0.28 + prog * 0.72 + stage * 0.14));
+
+        // 4) Growing red-and-white plush knitted Santa hat held right over the needle junction!
+        const visualGrow = Math.max(0.32, Math.min(1, 0.32 + prog * 0.68 + stage * 0.14));
         const knitBob = Math.sin(cyc) * 1.6;
         ctx.save();
-        ctx.translate(workX, workY + 4 + knitBob);
+        ctx.translate(workX, workY + 5 + knitBob);
         ctx.scale(popScale, popScale);
 
         // Velvet crimson knit body growing smoothly with cumulative progress

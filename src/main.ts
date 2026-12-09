@@ -2244,7 +2244,16 @@ const agentCompanion = new AgentCompanionController({
         ttlMs: 3600,
       });
     } else {
-      const doneStr = formatKnittingDuration(knittingPersisted.totalSeconds);
+      const liveSec = Math.max(
+        knittingPersisted.totalSeconds,
+        engine?.getKnittingSnapshot().totalSeconds ?? 0,
+        engine3d?.getKnittingSnapshot().totalSeconds ?? 0,
+      );
+      if (liveSec > knittingPersisted.totalSeconds) {
+        knittingPersisted = { ...knittingPersisted, totalSeconds: liveSec };
+        persistKnittingState(true);
+      }
+      const doneStr = formatKnittingDuration(liveSec);
       const totalMin = Math.round(KNITTING_TARGET_SECONDS / 60);
       agentCompanion.handleEvent({
         kind: 'bubble',

@@ -2387,7 +2387,7 @@ export class KuroCatEngine {
 
   // Twinkle signature 2D idle mini-shows + shared 15-min cumulative knitting progress
   public onKnittingChange:
-    | ((snap: KnittingSnapshot, reason: 'progress' | 'unlocked' | 'hat' | 'state') => void)
+    | ((snap: KnittingSnapshot, reason: 'start' | 'progress' | 'stop' | 'unlocked' | 'hat' | 'state') => void)
     | null = null;
   private knittingState: KnittingPersistedState = { ...DEFAULT_KNITTING_PERSISTED };
   private knittingSessionSeconds = 0;
@@ -3370,6 +3370,13 @@ export class KuroCatEngine {
     }
     this.asleep = false;
     this.lastInputAt = now;
+    if (
+      this.idleAct?.kind === 'knit' &&
+      this.knittingState.totalSeconds > this.knittingLastNotifySec + 0.5
+    ) {
+      this.knittingLastNotifySec = this.knittingState.totalSeconds;
+      this.onKnittingChange?.(this.getKnittingSnapshot(), 'stop');
+    }
     this.idleAct = null;
     this.scruffDemoUntil = -10000;
     this.yawnDoneThisIdle = false;
@@ -5127,6 +5134,10 @@ export class KuroCatEngine {
     const showRate = targetIdleShow > this.idleShowAmount ? 10 : 14;
     this.idleShowAmount += (targetIdleShow - this.idleShowAmount) * (1 - Math.exp(-showRate * dt));
     if (this.idleShowAmount < 0.004 && targetIdleShow === 0) {
+      if (this.lastIdleShowKind === 'knit' && this.knittingState.totalSeconds > this.knittingLastNotifySec + 0.5) {
+        this.knittingLastNotifySec = this.knittingState.totalSeconds;
+        this.onKnittingChange?.(this.getKnittingSnapshot(), 'stop');
+      }
       this.idleShowAmount = 0;
       this.lastIdleShowKind = 'none';
     }
