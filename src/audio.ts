@@ -390,6 +390,181 @@ class CatAudio {
     }
   }
 
+  /** Whisper-soft double bamboo needle click when Twinkle starts knitting. */
+  public playTwinkleKnitClick(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      for (const tap of [
+        { d: 0.0, f: 1380, g: 0.026 },
+        { d: 0.11, f: 1640, g: 0.022 },
+      ]) {
+        const osc = ctx.createOscillator();
+        const bp = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(tap.f, t0 + tap.d);
+        osc.frequency.exponentialRampToValueAtTime(tap.f * 0.62, t0 + tap.d + 0.036);
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(tap.f * 1.08, t0 + tap.d);
+        bp.Q.setValueAtTime(2.6, t0 + tap.d);
+        g.gain.setValueAtTime(0.0001, t0 + tap.d);
+        g.gain.linearRampToValueAtTime(tap.g, t0 + tap.d + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + tap.d + 0.044);
+        osc.connect(bp);
+        bp.connect(g);
+        g.connect(out);
+        osc.start(t0 + tap.d);
+        osc.stop(t0 + tap.d + 0.055);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            bp.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Gentle warm muted toy-trumpet mini fanfare (C5-E5-G5) when Twinkle blows the golden trumpet. */
+  public playTwinkleTrumpet(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.01;
+      const notes = [
+        { f: 523.25, d: 0.0, l: 0.12, g: 0.030 }, // C5
+        { f: 659.25, d: 0.13, l: 0.12, g: 0.032 }, // E5
+        { f: 783.99, d: 0.26, l: 0.24, g: 0.036 }, // G5
+      ];
+      for (const n of notes) {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(n.f * 0.985, t0 + n.d);
+        osc.frequency.exponentialRampToValueAtTime(n.f, t0 + n.d + 0.025);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1450, t0 + n.d);
+        lp.Q.setValueAtTime(1.4, t0 + n.d);
+        g.gain.setValueAtTime(0.0001, t0 + n.d);
+        g.gain.linearRampToValueAtTime(n.g, t0 + n.d + 0.02);
+        g.gain.setValueAtTime(n.g * 0.85, t0 + n.d + Math.max(0.03, n.l - 0.05));
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.d + n.l);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(out);
+        osc.start(t0 + n.d);
+        osc.stop(t0 + n.d + n.l + 0.025);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            lp.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Dreamy whisper-soft music-box shimmer when Twinkle cradles a glowing mini-star. */
+  public playTwinkleStarHold(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      this.playMusicBoxNote(ctx, out, 880.0, t0, 0.26, 0.032); // A5
+      this.playMusicBoxNote(ctx, out, 1318.5, t0 + 0.10, 0.36, 0.036); // E6
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Cozy tiny ceramic mug tap + soft warm sip glide when Twinkle holds hot tea/cocoa. */
+  public playTwinkleTeaSip(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      // Soft porcelain ping
+      this.playMusicBoxNote(ctx, out, 987.77, t0, 0.14, 0.020);
+      // Warm gentle sip upward tone
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, t0 + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(510, t0 + 0.27);
+      g.gain.setValueAtTime(0.0001, t0 + 0.09);
+      g.gain.linearRampToValueAtTime(0.026, t0 + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.29);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0 + 0.09);
+      osc.stop(t0 + 0.31);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Soft airy ascending soap-bubble pop when Twinkle starts blowing bubbles. */
+  public playTwinkleBubblePop(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.008;
+      for (const b of [
+        { d: 0.0, f0: 380, f1: 790, g: 0.030 },
+        { d: 0.14, f0: 460, f1: 940, g: 0.024 },
+      ]) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(b.f0, t0 + b.d);
+        osc.frequency.exponentialRampToValueAtTime(b.f1, t0 + b.d + 0.075);
+        g.gain.setValueAtTime(0.0001, t0 + b.d);
+        g.gain.linearRampToValueAtTime(b.g, t0 + b.d + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + b.d + 0.088);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t0 + b.d);
+        osc.stop(t0 + b.d + 0.10);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   public setIdlePurrEnabled(enabled: boolean): void {
     this.idlePurrEnabled = Boolean(enabled);
     if (!this.idlePurrEnabled && this.currentPurrTone === 'knead' && this.currentIntensity > 0.01) {

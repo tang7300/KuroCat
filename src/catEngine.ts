@@ -37,6 +37,15 @@ import { computeAnchoredScreenGaze, type ScreenGazeAnchorPoint } from './obsEyeA
 import { computeBodySpotTransform, computeDesktop2DViewportTransform } from './cat2dMath';
 import { drawGoldenCrown2D } from './fishing2dCrown';
 import { drawSantaHat2D } from './knitting2dSantaHat';
+import {
+  DEFAULT_KNITTING_PERSISTED,
+  KNITTING_TARGET_SECONDS,
+  buildKnittingSnapshot,
+  mergeKnittingPersisted,
+  resolveKnittingStage,
+  type KnittingPersistedState,
+  type KnittingSnapshot,
+} from './knittingState';
 import { PlazaSprite2DRenderer } from './plazaSprite2dRenderer';
 import type { Sprite2DSpec } from './wardrobeTypes';
 
@@ -251,8 +260,32 @@ interface CatFxParticle {
   lifetime: number;
 }
 
+export type TwinkleIdleShowKind = 'knit' | 'trumpet' | 'starhold' | 'tea' | 'bubbles';
+const TWINKLE_IDLE_SHOWS: readonly TwinkleIdleShowKind[] = ['knit', 'trumpet', 'starhold', 'tea', 'bubbles'];
+
+function isTwinkleIdleShowKind(kind: IdleFidget['kind'] | undefined | null): kind is TwinkleIdleShowKind {
+  return (
+    kind === 'knit' ||
+    kind === 'trumpet' ||
+    kind === 'starhold' ||
+    kind === 'tea' ||
+    kind === 'bubbles'
+  );
+}
+
 interface IdleFidget {
-  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail' | 'doze' | 'yawn' | 'stretch' | 'groom' | 'knead';
+  kind:
+    | 'tilt'
+    | 'ear'
+    | 'slowBlink'
+    | 'look'
+    | 'tail'
+    | 'doze'
+    | 'yawn'
+    | 'stretch'
+    | 'groom'
+    | 'knead'
+    | TwinkleIdleShowKind;
   t0: number;
   dur: number;
   side: -1 | 1;
@@ -1751,6 +1784,11 @@ export class KuroCatEngine {
     else if (this.idleAct?.kind === 'stretch') mood = '伸大懒腰 🐱';
     else if (this.idleAct?.kind === 'groom') mood = '舔爪洗脸 🐾';
     else if (this.idleAct?.kind === 'knead') mood = '键盘踩奶 🍞';
+    else if (this.idleAct?.kind === 'knit') mood = '织毛线帽中 🧶';
+    else if (this.idleAct?.kind === 'trumpet') mood = '吹金色小号 🎺';
+    else if (this.idleAct?.kind === 'starhold') mood = '捧发光小星星 ⭐';
+    else if (this.idleAct?.kind === 'tea') mood = '捧热饮喝奶茶 ☕';
+    else if (this.idleAct?.kind === 'bubbles') mood = '吹彩色泡泡 🫧';
     else if (now < this.curiousUntil) mood = '好奇大圆瞳 ✨';
     else if (this.squintAmount > 0.35) mood = '摸头呼噜中 💛';
     return { mood, activeIdle: this.idleAct?.kind ?? null, peekEdge: this.peekEdge };
@@ -2174,6 +2212,14 @@ export class KuroCatEngine {
               starTapFlash: Math.max(0, 1 - (performance.now() - this.twinkleStarTapAt) / 720),
               bodyBounce: this.squashSpring.x,
               sneezeFiredAt: this.boopSneezeFiredAt,
+              idleShowKind: this.idleShowAmount > 0.005 ? this.lastIdleShowKind : 'none',
+              idleShowAmount: this.idleShowAmount,
+              idleShowPhase: this.idleShowPhase,
+              knitStage: resolveKnittingStage(
+                Math.min(1, this.knittingState.totalSeconds / KNITTING_TARGET_SECONDS),
+                this.knittingState.santaHatUnlocked,
+              ),
+              knitProgress: Math.min(1, this.knittingState.totalSeconds / KNITTING_TARGET_SECONDS),
             }
           : undefined,
     };
@@ -2338,6 +2384,21 @@ export class KuroCatEngine {
   private petEndedAt = -10000;
   private yawnDoneThisIdle = false;
   private dozeDoneThisIdle = false;
+
+  // Twinkle signature 2D idle mini-shows + shared 15-min cumulative knitting progress
+  public onKnittingChange:
+    | ((snap: KnittingSnapshot, reason: 'progress' | 'unlocked' | 'hat' | 'state') => void)
+    | null = null;
+  private knittingState: KnittingPersistedState = { ...DEFAULT_KNITTING_PERSISTED };
+  private knittingSessionSeconds = 0;
+  private knittingLastNotifySec = 0;
+  private knittingTimeScale = 1;
+  private idleShowAmount = 0;
+  private idleShowPhase = 0;
+  private lastIdleShowKind: TwinkleIdleShowKind | 'none' = 'none';
+  private idleShowsDoneThisIdle = 0;
+  private idleShowMaxThisIdle = 2;
+  private recentIdleShows: TwinkleIdleShowKind[] = [];
 
   // New interactive states: scruffed drag + body-zone boop / chin scratch / tail poke
   private isDragging = false;
@@ -2774,6 +2835,92 @@ export class KuroCatEngine {
     }
   }
 
+  public setKnittingState(patch: Partial<KnittingPersistedState>): void {
+    const merged = mergeKnittingPersisted(this.knittingState, {
+      ...this.knittingState,
+      ...patch,
+    });
+    this.knittingState = merged;
+    this.knittingLastNotifySec = merged.totalSeconds;
+    this.setSantaHatVisible(Boolean(merged.santaHatUnlocked && merged.wearSantaHat));
+  }
+
+  public setKnittingTimeScale(scale: number): void {
+    if (Number.isFinite(scale) && scale > 0) {
+      this.knittingTimeScale = Math.max(0.1, Math.min(300, scale));
+    }
+  }
+
+  public getKnittingSnapshot(): KnittingSnapshot {
+    return buildKnittingSnapshot(this.knittingState, {
+      active: this.catBreed === 'twinkle' && this.idleAct?.kind === 'knit' && this.idleShowAmount > 0.2,
+      sessionSeconds: this.knittingSessionSeconds,
+      targetSeconds: KNITTING_TARGET_SECONDS,
+    });
+  }
+
+  private playTwinkleIdleShowCue(kind: TwinkleIdleShowKind): void {
+    if (this.catBreed !== 'twinkle') return;
+    if (kind === 'knit') catAudio.playTwinkleKnitClick();
+    else if (kind === 'trumpet') catAudio.playTwinkleTrumpet();
+    else if (kind === 'starhold') catAudio.playTwinkleStarHold();
+    else if (kind === 'tea') catAudio.playTwinkleTeaSip();
+    else if (kind === 'bubbles') catAudio.playTwinkleBubblePop();
+  }
+
+  private pickNextTwinkleIdleShow(): TwinkleIdleShowKind {
+    const blocked = new Set(this.recentIdleShows.slice(-2));
+    let candidates = TWINKLE_IDLE_SHOWS.filter((k) => !blocked.has(k));
+    if (candidates.length === 0) candidates = [...TWINKLE_IDLE_SHOWS];
+    // Give knitting a gentle cozy bias until the handmade Santa hat is unlocked
+    if (!this.knittingState.santaHatUnlocked && candidates.includes('knit')) {
+      candidates = [...candidates, 'knit'];
+    }
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  /** Interactive trigger for Twinkle's 5 signature idle mini-shows (or smart anti-repeat random). */
+  public triggerTwinkleIdleShow(
+    kind: TwinkleIdleShowKind | 'random',
+    durationMs?: number,
+  ): TwinkleIdleShowKind {
+    const chosen: TwinkleIdleShowKind =
+      kind === 'random' ? this.pickNextTwinkleIdleShow() : kind;
+    const defaultDur: Record<TwinkleIdleShowKind, number> = {
+      knit: 26_000,
+      trumpet: 14_000,
+      starhold: 16_000,
+      tea: 16_000,
+      bubbles: 15_000,
+    };
+    const dur = durationMs ?? defaultDur[chosen];
+    const now = performance.now();
+    this.wakeCat(now, 'gentle');
+    this.wakeAt = -10000;
+    this.isCross = false;
+    this.annoy = 0;
+    this.curiousUntil = -10000;
+    this.boopUntil = -10000;
+    this.boopAmount = 0;
+    this.dizzyUntil = -10000;
+    this.dizzyAmount = 0;
+    this.chinScratchEnergy = 0;
+    this.chinAmount = 0;
+    this.lastIdleShowKind = chosen;
+    this.idleShowPhase = 0;
+    if (chosen === 'knit') {
+      this.knittingSessionSeconds = 0;
+      this.knittingState.sessionsCount += 1;
+    }
+    this.recentIdleShows.push(chosen);
+    if (this.recentIdleShows.length > 4) this.recentIdleShows.shift();
+    this.idleAct = { kind: chosen, t0: now, dur, side: Math.random() < 0.5 ? -1 : 1 };
+    this.nextIdleActAt = now + dur + 4200 + Math.random() * 3500;
+    this.playTwinkleIdleShowCue(chosen);
+    this.wakeAction(now);
+    return chosen;
+  }
+
   public isFishing2DSceneActive(): boolean {
     return Boolean(this.fishing2dHook && !this.treatActive);
   }
@@ -2904,6 +3051,7 @@ export class KuroCatEngine {
       this.treatPopScale > 0.01 ||
       this.treatBlissAmt > 0.01 ||
       now - this.twinkleStarTapAt < 900 ||
+      (this.idleShowAmount > 0.01 && this.idleShowAmount < 0.98) ||
       peekTransitioning ||
       (this.sleepAmount > 0.02 && this.sleepAmount < 0.98) ||
       (this.privacyClose > 0.01 && this.privacyClose < 0.99) ||
@@ -2924,6 +3072,7 @@ export class KuroCatEngine {
       this.stretchAmount > 0.02 ||
       this.groomAmount > 0.02 ||
       this.kneadAmount > 0.02 ||
+      this.idleShowAmount > 0.01 ||
       Math.abs(this.dozeNod) > 0.02 ||
       (this.peekHover > 0.01 && this.peekHover < 0.99) ||
       Math.abs(this.peekHoverSpring.v) > 0.02 ||
@@ -3225,6 +3374,8 @@ export class KuroCatEngine {
     this.scruffDemoUntil = -10000;
     this.yawnDoneThisIdle = false;
     this.dozeDoneThisIdle = false;
+    this.idleShowsDoneThisIdle = 0;
+    this.idleShowMaxThisIdle = Math.random() < 0.72 ? 2 : 1;
     this.nextIdleActAt = now + 4200 + Math.random() * 4200;
 
     if (
@@ -4002,6 +4153,18 @@ export class KuroCatEngine {
       return;
     }
 
+    // Ignore small casual cursor drifts while Twinkle is in a cozy idle mini-show
+    // (or within 2s of starting one via panel button) so drifting the cursor off a button
+    // never cancels the show; any click or keystroke still interrupts immediately!
+    if (
+      this.catBreed === 'twinkle' &&
+      this.idleAct &&
+      isTwinkleIdleShowKind(this.idleAct.kind) &&
+      (now - this.idleAct.t0 < 2200 || moveDelta < 0.045)
+    ) {
+      return;
+    }
+
     // Casual mouse travel uses ambient (~23 FPS) pacing unless it wakes a sleeping cat
     // or triggers laser-pointer Curious mode in update().
     this.wakeCat(now, 'abrupt', false);
@@ -4618,7 +4781,8 @@ export class KuroCatEngine {
     // Interactive "喂猫条" (Churu squeeze-tube treat) 2D state machine
     this.updateTreatState2D(dt, now);
 
-    const sleepAfterMs = this.embedded ? 20_000 : 28_000;
+    const isTwinkle = this.catBreed === 'twinkle';
+    const sleepAfterMs = this.embedded ? 20_000 : isTwinkle ? 62_000 : 28_000;
     const idleMs = now - this.lastInputAt;
     const blockingSleep =
       scruffWanted ||
@@ -4629,7 +4793,9 @@ export class KuroCatEngine {
       this.treatActive ||
       this.petEnergy >= 0.15 ||
       (this.pad.enabled && this.pad.points.length > 0) ||
-      (this.idleAct !== null && ['doze', 'yawn', 'stretch', 'groom', 'knead'].includes(this.idleAct.kind));
+      (this.idleAct !== null &&
+        (['doze', 'yawn', 'stretch', 'groom', 'knead'].includes(this.idleAct.kind) ||
+          isTwinkleIdleShowKind(this.idleAct.kind)));
     if (isCatMode && !this.privacyMode && !this.asleep && !blockingSleep && idleMs > sleepAfterMs) {
       this.asleep = true;
       this.isCross = false;
@@ -4742,14 +4908,64 @@ export class KuroCatEngine {
     ) {
       const hour = new Date().getHours();
       const isLateNight = hour >= 23 || hour < 5;
-      const dozeStartMs = this.embedded ? 13_500 : isLateNight ? 16_000 : 20_500;
-      const yawnStartMs = this.embedded ? 10_000 : isLateNight ? 11_500 : 14_500;
+      const dozeStartMs = this.embedded
+        ? 13_500
+        : isTwinkle
+          ? isLateNight
+            ? 46_000
+            : 54_000
+          : isLateNight
+            ? 16_000
+            : 20_500;
+      const yawnStartMs = this.embedded
+        ? 10_000
+        : isTwinkle
+          ? isLateNight
+            ? 40_000
+            : 48_000
+          : isLateNight
+            ? 11_500
+            : 14_500;
 
       if (this.hadHeartyPet && now - this.petEndedAt > 1200 && now - this.petEndedAt < 6000) {
         this.hadHeartyPet = false;
         this.idleAct = { kind: 'knead', t0: now, dur: 3800, side: 1 };
         this.kneadPhase = 0;
         this.nextIdleActAt = now + 5600;
+        this.wakeAmbient(now);
+      } else if (
+        isTwinkle &&
+        !this.embedded &&
+        this.idleShowsDoneThisIdle < this.idleShowMaxThisIdle &&
+        idleMs > 8_500 &&
+        now >= this.nextIdleActAt
+      ) {
+        const chosen = this.pickNextTwinkleIdleShow();
+        const showDur =
+          chosen === 'knit'
+            ? 22_000 + Math.random() * 6_000
+            : chosen === 'trumpet'
+              ? 12_000 + Math.random() * 4_000
+              : chosen === 'bubbles'
+                ? 13_000 + Math.random() * 4_000
+                : 14_000 + Math.random() * 4_000;
+        this.idleShowsDoneThisIdle += 1;
+        this.lastIdleShowKind = chosen;
+        this.idleShowPhase = 0;
+        if (chosen === 'knit') {
+          this.knittingSessionSeconds = 0;
+          this.knittingState.sessionsCount += 1;
+        }
+        this.recentIdleShows.push(chosen);
+        if (this.recentIdleShows.length > 4) this.recentIdleShows.shift();
+        this.idleAct = {
+          kind: chosen,
+          t0: now,
+          dur: showDur,
+          side: Math.random() < 0.5 ? -1 : 1,
+        };
+        this.nextIdleActAt = now + showDur + 3_500 + Math.random() * 3_500;
+        this.playTwinkleIdleShowCue(chosen);
         this.wakeAmbient(now);
       } else if (!this.dozeDoneThisIdle && idleMs > dozeStartMs && idleMs < sleepAfterMs - 1500) {
         this.dozeDoneThisIdle = true;
@@ -4766,8 +4982,11 @@ export class KuroCatEngine {
         }
         this.wakeAmbient(now);
       } else if (now >= this.nextIdleActAt && idleMs > 2600) {
-        const pool: IdleFidget['kind'][] =
-          idleMs > 7500
+        const pool: IdleFidget['kind'][] = isTwinkle
+          ? idleMs > 7500
+            ? ['tilt', 'slowBlink', 'look', 'groom', 'stretch', 'knead', 'yawn']
+            : ['tilt', 'slowBlink', 'look', 'groom']
+          : idleMs > 7500
             ? ['tilt', 'ear', 'slowBlink', 'look', 'tail', 'groom', 'groom', 'stretch', 'knead', 'yawn']
             : ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
         const kind = pool[Math.floor(Math.random() * pool.length)];
@@ -4782,6 +5001,11 @@ export class KuroCatEngine {
           stretch: 2700,
           groom: 3400,
           knead: 3800,
+          knit: 24000,
+          trumpet: 14000,
+          starhold: 16000,
+          tea: 16000,
+          bubbles: 15000,
         };
         this.dozeJoltFired = false;
         this.groomSparkleSpawned = false;
@@ -4885,6 +5109,49 @@ export class KuroCatEngine {
     } else if (act && act.kind === 'knead') {
       targetKnead = smoothstep(0.0, 0.14, actU) * (1 - smoothstep(0.84, 1.0, actU));
       this.kneadPhase += dt * 4.4;
+    }
+
+    // Drive Twinkle 5 signature idle mini-shows continuous fade envelope & 15-min cumulative knitting progress
+    const activeTwinkleShow =
+      isTwinkle && !this.privacyMode && !this.asleep && act && isTwinkleIdleShowKind(act.kind)
+        ? act.kind
+        : null;
+    let targetIdleShow = 0;
+    if (activeTwinkleShow && act) {
+      this.lastIdleShowKind = activeTwinkleShow;
+      const fadeIn = Math.min(1, (now - act.t0) / 480);
+      const fadeOut = Math.min(1, Math.max(0, (act.t0 + act.dur - now) / 560));
+      targetIdleShow = fadeIn * fadeOut;
+      this.idleShowPhase += dt;
+    }
+    const showRate = targetIdleShow > this.idleShowAmount ? 10 : 14;
+    this.idleShowAmount += (targetIdleShow - this.idleShowAmount) * (1 - Math.exp(-showRate * dt));
+    if (this.idleShowAmount < 0.004 && targetIdleShow === 0) {
+      this.idleShowAmount = 0;
+      this.lastIdleShowKind = 'none';
+    }
+    if (activeTwinkleShow === 'knit' && this.idleShowAmount > 0.35 && this.knittingState.enabled) {
+      const addSec = dt * this.knittingTimeScale;
+      this.knittingSessionSeconds += addSec;
+      this.knittingState.totalSeconds = Math.min(
+        KNITTING_TARGET_SECONDS * 99,
+        this.knittingState.totalSeconds + addSec,
+      );
+      if (
+        !this.knittingState.santaHatUnlocked &&
+        this.knittingState.totalSeconds >= KNITTING_TARGET_SECONDS
+      ) {
+        this.knittingState.santaHatUnlocked = true;
+        this.knittingState.wearSantaHat = true;
+        this.knittingState.santaHatBubbleDismissed = false;
+        this.knittingLastNotifySec = this.knittingState.totalSeconds;
+        this.setSantaHatVisible(true);
+        catAudio.playTwinkleHappy(false);
+        this.onKnittingChange?.(this.getKnittingSnapshot(), 'unlocked');
+      } else if (this.knittingState.totalSeconds - this.knittingLastNotifySec >= 5) {
+        this.knittingLastNotifySec = this.knittingState.totalSeconds;
+        this.onKnittingChange?.(this.getKnittingSnapshot(), 'progress');
+      }
     }
 
     const vigLerp = 1 - Math.exp(-12 * dt);
@@ -5833,7 +6100,9 @@ export class KuroCatEngine {
         drawGoldenCrown2D(ctx, anchor.x, anchor.y - 8, anchor.tilt, this.elapsed * 2.2, 0.92);
       } else if (this.santaHatVisible && !this.privacyMode && !this.treatActive && peekP < 0.35) {
         const anchor = this.dafeiyu.getDesktopCrownAnchor(now, layout);
-        drawSantaHat2D(ctx, anchor.x, anchor.y - 14, anchor.tilt, this.santaHatPhase, 0.94);
+        const yOff = this.catBreed === 'twinkle' ? -6 : -14;
+        const hatScale = this.catBreed === 'twinkle' ? 0.86 : 0.94;
+        drawSantaHat2D(ctx, anchor.x, anchor.y + yOff, anchor.tilt, this.santaHatPhase, hatScale);
       }
       ctx.restore();
 

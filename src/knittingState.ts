@@ -4,7 +4,7 @@
  */
 
 export const KNITTING_STORAGE_KEY = 'kurocat_knitting_v1';
-export const KNITTING_TARGET_SECONDS = 90 * 60; // 1.5 hours (90 minutes) = 5,400 seconds
+export const KNITTING_TARGET_SECONDS = 15 * 60; // 15 minutes = 900 seconds to unlock wearable handmade Santa Hat
 export const KNITTING_MAX_SESSION_SECONDS = 18 * 60; // 18 min post-unlock fun-knitting cap -> then 0-FPS sleep (never cuts off before unlock!)
 
 export type KnittingStage = 0 | 1 | 2 | 3;

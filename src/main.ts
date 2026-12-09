@@ -47,11 +47,13 @@ import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
 import {
   KNITTING_STORAGE_KEY,
   KNITTING_TARGET_SECONDS,
+  formatKnittingDuration,
   loadKnittingPersisted,
   mergeKnittingPersisted,
   normalizeKnittingPersisted,
   saveKnittingPersisted,
   type KnittingPersistedState,
+  type KnittingSnapshot,
 } from './knittingState';
 import type { AccessoryStage3D } from './wardrobeAccessories';
 import type { CustomParts3DStage } from './wardrobeParts3d';
@@ -573,6 +575,7 @@ function dismissSantaHatBubble(): void {
   }
   knittingPersisted = { ...knittingPersisted, santaHatBubbleDismissed: true };
   engine3d?.setKnittingState({ santaHatBubbleDismissed: true });
+  engine?.setKnittingState({ santaHatBubbleDismissed: true });
   persistKnittingState(true);
   syncSantaHatBubbleUI();
 }
@@ -618,6 +621,7 @@ function applyExternalKnittingState(nextRaw: unknown, forceReplace = false): voi
       engine3d.setKnittingState(next);
     }
   }
+  engine?.setKnittingState(next);
   engine?.setSantaHatVisible(isSantaHatActive());
   if (active3d && engine3d && wardrobeAcc3d) {
     const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
@@ -689,6 +693,8 @@ if (typeof window !== 'undefined') {
       fastKnit: (scale = 360) => {
         engine3d?.setKnittingTimeScale(scale);
         engine3d?.startKnittingDemo();
+        engine?.setKnittingTimeScale(scale);
+        engine?.triggerTwinkleIdleShow('knit', 26_000);
       },
     };
   }
@@ -2222,6 +2228,32 @@ const agentCompanion = new AgentCompanionController({
     normalizeVolume(settings.soundVolume) > 0.001,
   isTypingBlocked: () => Boolean(fishingSnapshot.active || fishingController?.isActive() || treatModeActive),
   onLayoutChange: () => scheduleAgentBubbleLayout(),
+  onToggleSantaHat: () => {
+    if (knittingPersisted.santaHatUnlocked) {
+      const nextWear = !knittingPersisted.wearSantaHat;
+      const next: KnittingPersistedState = {
+        ...knittingPersisted,
+        wearSantaHat: nextWear,
+      };
+      applyExternalKnittingState(next, true);
+      persistKnittingState(true);
+      agentCompanion.handleEvent({
+        kind: 'bubble',
+        source: '星星人',
+        text: nextWear ? '🎅 戴上亲手织的小红帽啦！' : '⭐ 先摘下小红帽透透气～',
+        ttlMs: 3600,
+      });
+    } else {
+      const doneStr = formatKnittingDuration(knittingPersisted.totalSeconds);
+      const totalMin = Math.round(KNITTING_TARGET_SECONDS / 60);
+      agentCompanion.handleEvent({
+        kind: 'bubble',
+        source: '星星人',
+        text: `🧶 织帽进度：${doneStr} / ${totalMin}分钟，织满就戴上小红帽啦～`,
+        ttlMs: 4500,
+      });
+    }
+  },
 });
 
 window.addEventListener('resize', () => {
@@ -2605,6 +2637,7 @@ function disposeEngine2D(): void {
   old.onDeepSleep = null;
   old.onInteractionSync = null;
   old.onTreatUpdate = null;
+  old.onKnittingChange = null;
   old.onRenderFishingCatOverlay = null;
   old.onDrawCustomFishingArm = null;
   old.onAfterRender = null;
@@ -2634,6 +2667,40 @@ function schedule2dDisposeIf3D(): void {
   }, IDLE_2D_DISPOSE_MS);
 }
 
+function handleKnittingEngineChange(
+  snap: KnittingSnapshot,
+  reason: 'start' | 'progress' | 'stop' | 'unlocked' | 'hat' | 'state',
+): void {
+  knittingPersisted = {
+    enabled: snap.enabled,
+    totalSeconds: snap.totalSeconds,
+    santaHatUnlocked: snap.santaHatUnlocked,
+    wearSantaHat: snap.wearSantaHat,
+    santaHatBubbleDismissed: snap.santaHatBubbleDismissed,
+    sessionsCount: snap.sessionsCount,
+  };
+  const immediate = reason !== 'progress';
+  persistKnittingState(immediate);
+  if (reason === 'unlocked' || reason === 'hat') {
+    if (snap.wearSantaHat && fishingSnapshot.wearCrown) {
+      fishingSnapshot.wearCrown = false;
+      fishingController?.applySnapshotFromStore(fishingSnapshot);
+      syncFishingSnapshotToBackend(true);
+    }
+    engine?.setSantaHatVisible(isSantaHatActive());
+    if (active3d && engine3d && wardrobeAcc3d) {
+      const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+      const effectiveAcc = filterWardrobeLoadoutForBreed(activeCat?.id, getRenderWardrobeLoadout());
+      wardrobeAcc3d.apply({
+        ...effectiveAcc,
+        headset: isNonCatBreedId(activeCat?.id) ? false : shouldWearHeadphonesNow(),
+      });
+    }
+    syncSantaHatBubbleUI();
+    scheduleAgentBubbleLayout();
+  }
+}
+
 function ensureEngine2D(): Promise<KuroCatEngine | null> {
   if (engine) return Promise.resolve(engine);
   if (loading2dPromise) return loading2dPromise;
@@ -2647,6 +2714,8 @@ function ensureEngine2D(): Promise<KuroCatEngine | null> {
       };
       created.onInteractionSync = syncPetInteractionToLive;
       created.onTreatUpdate = (st) => handleTreatEngineUpdate('2d', st);
+      created.setKnittingState(knittingPersisted);
+      created.onKnittingChange = handleKnittingEngineChange;
       attachEngine2DAfterRender(created);
       lastTreatFedCount2d = 0;
       engine = created;
@@ -2829,36 +2898,7 @@ function activateRenderEngine(): void {
         engine3d.onInteractionSync = syncPetInteractionToLive;
         engine3d.onTreatUpdate = (st) => handleTreatEngineUpdate('3d', st);
         engine3d.setKnittingState(knittingPersisted);
-        engine3d.onKnittingChange = (snap, reason) => {
-          knittingPersisted = {
-            enabled: snap.enabled,
-            totalSeconds: snap.totalSeconds,
-            santaHatUnlocked: snap.santaHatUnlocked,
-            wearSantaHat: snap.wearSantaHat,
-            santaHatBubbleDismissed: snap.santaHatBubbleDismissed,
-            sessionsCount: snap.sessionsCount,
-          };
-          const immediate = reason !== 'progress';
-          persistKnittingState(immediate);
-          if (reason === 'unlocked' || reason === 'hat') {
-            if (snap.wearSantaHat && fishingSnapshot.wearCrown) {
-              fishingSnapshot.wearCrown = false;
-              fishingController?.applySnapshotFromStore(fishingSnapshot);
-              syncFishingSnapshotToBackend(true);
-            }
-            engine?.setSantaHatVisible(isSantaHatActive());
-            if (active3d && engine3d && wardrobeAcc3d) {
-              const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
-              const effectiveAcc = filterWardrobeLoadoutForBreed(activeCat?.id, getRenderWardrobeLoadout());
-              wardrobeAcc3d.apply({
-                ...effectiveAcc,
-                headset: isNonCatBreedId(activeCat?.id) ? false : shouldWearHeadphonesNow(),
-              });
-            }
-            syncSantaHatBubbleUI();
-            scheduleAgentBubbleLayout();
-          }
-        };
+        engine3d.onKnittingChange = handleKnittingEngineChange;
         activateRenderEngine();
         if (fishingPendingStart) {
           const pendingCatch = fishingPendingTestCatch ?? undefined;

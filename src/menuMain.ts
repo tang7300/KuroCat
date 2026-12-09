@@ -36,6 +36,7 @@ import {
 import {
   KNITTING_STORAGE_KEY,
   KNITTING_TARGET_SECONDS,
+  formatKnittingDuration,
   loadKnittingPersisted,
   mergeKnittingPersisted,
   saveKnittingPersisted,
@@ -424,16 +425,24 @@ function broadcastKnittingState(state: KnittingPersistedState): void {
 function syncSantaHatUI(): void {
   const unlocked = Boolean(knittingState.santaHatUnlocked);
   const isNaiwa = settings.catBreed === 'naiwa';
-  // Keep the handmade Santa Hat completely hidden (surprise!) until the cat finishes knitting it.
-  const label = t('menu.santa_hat_label');
+  const isTwinkle = settings.catBreed === 'twinkle';
+  const showProgressRow = unlocked || isTwinkle || knittingState.totalSeconds > 0;
+  const totalMin = Math.round(KNITTING_TARGET_SECONDS / 60);
+  const label = unlocked
+    ? t('menu.santa_hat_label')
+    : `织帽进度 ${formatKnittingDuration(knittingState.totalSeconds)} / ${totalMin}m`;
   if (santaHatRowLabelEl) santaHatRowLabelEl.textContent = label;
   if (swWearSantaHatEl) swWearSantaHatEl.setAttribute('aria-label', label);
 
   if (santaHatRowEl) {
-    santaHatRowEl.classList.toggle('hidden', !unlocked);
-    santaHatRowEl.title = unlocked ? t('knitting.unlock_bubble') : '';
+    santaHatRowEl.classList.toggle('hidden', !showProgressRow);
+    santaHatRowEl.title = unlocked
+      ? t('knitting.unlock_bubble')
+      : `待机织毛线帽满 ${totalMin} 分钟自动解锁可佩戴小红帽`;
   }
   if (swWearSantaHatEl) {
+    swWearSantaHatEl.disabled = !unlocked;
+    swWearSantaHatEl.style.opacity = unlocked ? '' : '0.42';
     setToggleSwitch('sw-wear-santa-hat', Boolean(unlocked && knittingState.wearSantaHat));
   }
   if (isNaiwa) {

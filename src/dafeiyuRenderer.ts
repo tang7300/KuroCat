@@ -42,6 +42,11 @@ export interface SpritePetEmotionState {
   starTapFlash: number;
   bodyBounce: number;
   sneezeFiredAt: number;
+  idleShowKind?: 'none' | 'knit' | 'trumpet' | 'starhold' | 'tea' | 'bubbles';
+  idleShowAmount?: number;
+  idleShowPhase?: number;
+  knitStage?: 0 | 1 | 2 | 3;
+  knitProgress?: number;
 }
 
 export interface DaFeiYuLayout {
@@ -149,8 +154,11 @@ interface FloatingParticle {
   vx: number;
   vy: number;
   life: number;
-  kind: 'heart' | 'drop' | 'love' | 'zzz' | 'puff';
+  kind: 'heart' | 'drop' | 'love' | 'zzz' | 'puff' | 'note' | 'bubble' | 'sparkle';
   size?: number;
+  hue?: number;
+  phase?: number;
+  glyph?: string;
 }
 
 /**
@@ -243,6 +251,7 @@ export class DaFeiYuRenderer {
   private lastSleepZAt = -10000;
   private lastSneezeSpawnAt = -10000;
   private lastStarBurstFlash = 0;
+  private lastIdleFxAt = -10000;
 
   constructor() {
     // Sprites are lazy-loaded on first render so default cat skins never decode 4 PNGs into RAM.
@@ -508,6 +517,7 @@ export class DaFeiYuRenderer {
           em.stretchAmount > 0.1 ||
           em.groomAmount > 0.1 ||
           em.kneadAmount > 0.1 ||
+          (em.idleShowAmount ?? 0) > 0.08 ||
           em.treatActive),
     );
     const mouseMode =
@@ -555,7 +565,23 @@ export class DaFeiYuRenderer {
       this.typingHeat * 0.92,
       isHappy ? 0.45 : 0,
       layout.privacyMode ? 0.46 : 0,
-      em ? Math.max(em.chinAmount * 0.78, em.crossAmount * 0.55, em.treatBlissAmt * 0.72, em.boopAmount * 0.38) : 0,
+      em
+        ? Math.max(
+            em.chinAmount * 0.78,
+            em.crossAmount * 0.55,
+            em.treatBlissAmt * 0.72,
+            em.boopAmount * 0.38,
+            em.idleShowKind === 'trumpet'
+              ? (em.idleShowAmount ?? 0) * 0.58
+              : em.idleShowKind === 'tea'
+                ? (em.idleShowAmount ?? 0) * 0.48
+                : em.idleShowKind === 'starhold'
+                  ? (em.idleShowAmount ?? 0) * 0.42
+                  : em.idleShowKind === 'knit'
+                    ? (em.idleShowAmount ?? 0) * 0.28
+                    : 0,
+          )
+        : 0,
       this.moodTier === 1 ? 0.55 : this.moodTier === 2 ? 0.85 : 0,
     );
     this.blushLevel += (targetBlush - this.blushLevel) * (1 - Math.exp(-3.2 * dt));
@@ -627,6 +653,79 @@ export class DaFeiYuRenderer {
         }
       }
       this.lastStarBurstFlash = em.starTapFlash;
+
+      // Idle mini-show dynamic ambient FX particles (notes, iridescent bubbles, golden stardust, knit gleam)
+      const showAmt = em.idleShowAmount ?? 0;
+      const showKind = em.idleShowKind ?? 'none';
+      const showPhase = em.idleShowPhase ?? 0;
+      if (showAmt > 0.45 && showKind !== 'none') {
+        const gFx = this.computeGeom(now, layout);
+        if (showKind === 'trumpet' && now - this.lastIdleFxAt > 460) {
+          this.lastIdleFxAt = now;
+          const mouthPt = gFx.spritePointToWorld(0.587, 0.577);
+          const sway = Math.sin(showPhase * 3.6) * 0.08;
+          const bellX = mouthPt.x + Math.cos(-0.22 + sway) * 58;
+          const bellY = mouthPt.y + Math.sin(-0.22 + sway) * 58;
+          const glyphs = ['♪', '♫', '♩'];
+          this.particles.push({
+            x: bellX + (Math.random() - 0.5) * 6,
+            y: bellY + (Math.random() - 0.5) * 6,
+            vx: 0.78 + Math.random() * 0.55,
+            vy: -0.95 - Math.random() * 0.45,
+            life: 1.15,
+            kind: 'note',
+            size: 14 + Math.random() * 4,
+            hue: [42, 24, 345, 198][Math.floor(Math.random() * 4)],
+            phase: Math.random() * Math.PI * 2,
+            glyph: glyphs[Math.floor(Math.random() * glyphs.length)],
+          });
+        } else if (showKind === 'bubbles') {
+          const blowPulse = Math.sin(showPhase * 2.2);
+          if (blowPulse > 0.15 && now - this.lastIdleFxAt > 360) {
+            this.lastIdleFxAt = now;
+            const mouthPt = gFx.spritePointToWorld(0.587, 0.577);
+            this.particles.push({
+              x: mouthPt.x + 34 + (Math.random() - 0.5) * 6,
+              y: mouthPt.y - 6 + (Math.random() - 0.5) * 6,
+              vx: 0.65 + Math.random() * 0.65,
+              vy: -0.78 - Math.random() * 0.42,
+              life: 1.45,
+              kind: 'bubble',
+              size: 6.5 + Math.random() * 6.5,
+              hue: (now * 0.09 + Math.random() * 140) % 360,
+              phase: Math.random() * Math.PI * 2,
+            });
+          }
+        } else if (showKind === 'starhold' && now - this.lastIdleFxAt > 440) {
+          this.lastIdleFxAt = now;
+          const { shL: fxShL, shR: fxShR } = this.getShoulderAnchors(gFx);
+          const cx = (fxShL.x + fxShR.x) * 0.5 + 2;
+          const cy = (fxShL.y + fxShR.y) * 0.5 + 2;
+          this.particles.push({
+            x: cx + (Math.random() - 0.5) * 44,
+            y: cy + (Math.random() - 0.5) * 26,
+            vx: (Math.random() - 0.5) * 0.35,
+            vy: -0.65 - Math.random() * 0.4,
+            life: 1.05,
+            kind: 'sparkle',
+            size: 5 + Math.random() * 4,
+            phase: Math.random() * Math.PI * 2,
+          });
+        } else if (showKind === 'knit' && now - this.lastIdleFxAt > 1150) {
+          this.lastIdleFxAt = now;
+          const { shL: fxShL, shR: fxShR } = this.getShoulderAnchors(gFx);
+          this.particles.push({
+            x: (fxShL.x + fxShR.x) * 0.5 + (Math.random() - 0.5) * 28,
+            y: (fxShL.y + fxShR.y) * 0.5 + 10,
+            vx: (Math.random() - 0.5) * 0.3,
+            vy: -0.55 - Math.random() * 0.25,
+            life: 0.9,
+            kind: 'sparkle',
+            size: 4.5 + Math.random() * 3,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
     }
 
     const peekAmt = Math.max(0, Math.min(1, layout.peekAmount ?? 0));
@@ -695,6 +794,34 @@ export class DaFeiYuRenderer {
       this.bodyTiltTarget = cdx * 0.135 * em.curiousAmount;
       this.bodyDiveTarget = -3 * em.curiousAmount;
       this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
+    } else if (em && (em.idleShowAmount ?? 0) > 0.05 && em.idleShowKind && em.idleShowKind !== 'none') {
+      const a = Math.min(1, em.idleShowAmount ?? 0);
+      const p = em.idleShowPhase ?? 0;
+      if (em.idleShowKind === 'knit') {
+        this.bodyShiftTarget = Math.sin(p * 2.2) * 3.5 * a;
+        this.bodyTiltTarget = Math.sin(p * 3.1) * 0.048 * a;
+        this.bodyDiveTarget = 2.5 * a + Math.sin(p * 4.4) * 1.4 * a;
+      } else if (em.idleShowKind === 'trumpet') {
+        this.bodyShiftTarget = -6 * a + Math.sin(p * 3.6) * 4 * a;
+        this.bodyTiltTarget = (-0.06 + Math.sin(p * 3.6) * 0.085) * a;
+        this.bodyDiveTarget = -Math.abs(Math.sin(p * 3.6)) * 5.2 * a;
+      } else if (em.idleShowKind === 'starhold') {
+        const toss = Math.max(0, Math.sin(p * 2.1 - 0.5));
+        this.bodyShiftTarget = Math.sin(p * 1.8) * 3 * a;
+        this.bodyTiltTarget = Math.sin(p * 1.8) * 0.068 * a;
+        this.bodyDiveTarget = -toss * 4.5 * a;
+      } else if (em.idleShowKind === 'tea') {
+        const sipWave = Math.max(0, Math.sin(p * 1.25 - 0.65));
+        this.bodyShiftTarget = 0;
+        this.bodyTiltTarget = (-0.03 + sipWave * 0.065 + Math.sin(p * 1.6) * 0.025) * a;
+        this.bodyDiveTarget = sipWave * 2.2 * a;
+      } else if (em.idleShowKind === 'bubbles') {
+        const blow = Math.max(0, Math.sin(p * 2.2));
+        this.bodyShiftTarget = -4 * a;
+        this.bodyTiltTarget = (-0.045 - blow * 0.035 + Math.sin(p * 1.9) * 0.03) * a;
+        this.bodyDiveTarget = -blow * 2.5 * a;
+      }
+      this.bodyDiveY += (this.bodyDiveTarget - this.bodyDiveY) * (1 - Math.exp(-10 * dt));
     } else if (em && (em.dozeNod > 0.05 || em.yawnAmount > 0.05 || em.stretchAmount > 0.05 || em.kneadAmount > 0.05)) {
       this.bodyShiftTarget = em.kneadAmount > 0.05 ? Math.sin(em.kneadPhase) * 6 * em.kneadAmount : 0;
       this.bodyTiltTarget =
@@ -751,6 +878,27 @@ export class DaFeiYuRenderer {
     let gazeTarget = !layout.privacyMode && !isHappy ? layout.cursor : null;
     if (em?.treatActive && !layout.privacyMode) {
       gazeTarget = { x: em.treatTipX, y: em.treatTipY };
+    } else if (
+      em &&
+      !layout.privacyMode &&
+      (em.idleShowAmount ?? 0) > 0.25 &&
+      em.idleShowKind &&
+      em.idleShowKind !== 'none'
+    ) {
+      const { shL: gShL, shR: gShR } = this.getShoulderAnchors(g);
+      const midX = (gShL.x + gShR.x) * 0.5;
+      const midY = (gShL.y + gShR.y) * 0.5;
+      if (em.idleShowKind === 'knit') {
+        gazeTarget = { x: midX - 2, y: midY + 26 };
+      } else if (em.idleShowKind === 'starhold') {
+        gazeTarget = { x: midX + 2, y: midY + 12 };
+      } else if (em.idleShowKind === 'tea') {
+        gazeTarget = { x: midX + 2, y: midY + 18 };
+      } else if (em.idleShowKind === 'bubbles') {
+        gazeTarget = { x: midX + 86, y: midY - 90 };
+      } else if (em.idleShowKind === 'trumpet') {
+        gazeTarget = { x: midX + 74, y: midY - 40 };
+      }
     } else if (activeKeyGaze && (!activeMouseClick || this.lastKeyGazeAt > lastClickTs)) {
       gazeTarget = { x: this.lastKeyPtX, y: this.lastKeyPtY };
     } else if (!gazeTarget && !isPeeking && (activeMouseClick || mouseMode)) {
@@ -866,9 +1014,23 @@ export class DaFeiYuRenderer {
     }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.life -= 0.022 * (dt * 60);
+      if (p.kind === 'bubble') {
+        p.x += p.vx + Math.sin(now * 0.0055 + (p.phase ?? 0)) * 0.42;
+        p.y += p.vy;
+        p.life -= 0.0115 * (dt * 60);
+      } else if (p.kind === 'note') {
+        p.x += p.vx + Math.sin(now * 0.007 + (p.phase ?? 0)) * 0.3;
+        p.y += p.vy;
+        p.life -= 0.016 * (dt * 60);
+      } else if (p.kind === 'sparkle') {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.020 * (dt * 60);
+      } else {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.022 * (dt * 60);
+      }
       if (p.life <= 0) this.particles.splice(i, 1);
     }
   }
@@ -1025,6 +1187,59 @@ export class DaFeiYuRenderer {
       lTargetY = shL.y + 4 + bounce;
       rTargetX = shR.x + 10;
       rTargetY = shR.y + 4 - bounce;
+    } else if (em && (em.idleShowAmount ?? 0) > 0.12 && em.idleShowKind && em.idleShowKind !== 'none') {
+      const p = em.idleShowPhase ?? 0;
+      const midX = (shL.x + shR.x) * 0.5;
+      const midY = (shL.y + shR.y) * 0.5;
+      if (em.idleShowKind === 'knit') {
+        const cyc = p * 4.4;
+        const stitchX = Math.sin(cyc) * 4.2;
+        const liftL = Math.sin(cyc) * 3.8;
+        const liftR = Math.cos(cyc) * 4.2;
+        lTargetX = midX - 24 + stitchX;
+        lTargetY = midY + 20 + liftL;
+        rTargetX = midX + 24 - stitchX;
+        rTargetY = midY + 20 + liftR;
+      } else if (em.idleShowKind === 'trumpet') {
+        const mouthPt = g.spritePointToWorld(0.587, 0.577);
+        const sway = Math.sin(p * 3.6) * 0.08;
+        const ang = -0.22 + sway;
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const valveBounce = Math.sin(p * 11.5) * 2.2;
+        lTargetX = mouthPt.x + cos * 18 - sin * 8;
+        lTargetY = mouthPt.y + sin * 18 + cos * 8;
+        rTargetX = mouthPt.x + cos * 32 - sin * (2 - valveBounce);
+        rTargetY = mouthPt.y + sin * 32 + cos * (2 - valveBounce);
+      } else if (em.idleShowKind === 'starhold') {
+        const bob = Math.sin(p * 2.8) * 3.5;
+        const toss = Math.max(0, Math.sin(p * 2.1 - 0.5)) * 9;
+        const starY = midY + 12 + bob - toss;
+        lTargetX = midX - 18;
+        lTargetY = starY + 4;
+        rTargetX = midX + 20;
+        rTargetY = starY + 4;
+      } else if (em.idleShowKind === 'tea') {
+        const sipWave = Math.max(0, Math.sin(p * 1.25 - 0.65));
+        const sipSmooth = sipWave * sipWave * (3 - 2 * sipWave);
+        const mouthPt = g.spritePointToWorld(0.587, 0.577);
+        const restX = midX + 2;
+        const restY = midY + 14;
+        const mugX = restX + (mouthPt.x - restX) * sipSmooth * 0.72;
+        const mugY = restY + (mouthPt.y + 12 - restY) * sipSmooth;
+        lTargetX = mugX - 18;
+        lTargetY = mugY + 2;
+        rTargetX = mugX + 18;
+        rTargetY = mugY + 2;
+      } else {
+        // bubbles: right arm holds the star wand near mouth, left hand rests cutely near cheek/belly
+        const mouthPt = g.spritePointToWorld(0.587, 0.577);
+        const wave = Math.sin(p * 2.6) * 3.5;
+        lTargetX = shL.x - 10;
+        lTargetY = shL.y + 14 + Math.sin(p * 2.2) * 2.5;
+        rTargetX = mouthPt.x + 26 + wave * 0.5;
+        rTargetY = mouthPt.y + 16 + wave;
+      }
     } else if (em && em.sleepAmount > 0.25) {
       lTargetX = shL.x - 10;
       lTargetY = shL.y + 24;
@@ -1527,7 +1742,48 @@ export class DaFeiYuRenderer {
       return;
     }
 
-    // 7) Curious / Scruff surprised tiny "o" mouth
+    // 7) Twinkle idle mini-show mouth & cheek overlays (puffed cheeks while blowing trumpet / bubbles)
+    const showAmt = em.idleShowAmount ?? 0;
+    const showKind = em.idleShowKind ?? 'none';
+    const showPhase = em.idleShowPhase ?? 0;
+    if (showAmt > 0.2 && (showKind === 'trumpet' || showKind === 'bubbles')) {
+      const a = Math.min(1, (showAmt - 0.2) / 0.4);
+      const blow =
+        showKind === 'trumpet'
+          ? 0.55 + 0.45 * Math.sin(showPhase * 4.8)
+          : Math.max(0, Math.sin(showPhase * 2.2));
+      ctx.save();
+      ctx.globalAlpha = a;
+      // Puffed rosy cheeks expanding gently when blowing
+      if (blow > 0.15) {
+        const puffScale = 1 + blow * 0.34;
+        for (const [cx, cy] of [
+          [104, 152],
+          [156, 150],
+        ] as const) {
+          const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 13 * puffScale);
+          cg.addColorStop(0, `rgba(255, 118, 128, ${(0.42 * blow).toFixed(3)})`);
+          cg.addColorStop(1, 'rgba(255, 118, 128, 0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 13 * puffScale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Cute blowing "o" embouchure mouth
+      patchMouth(a);
+      ctx.fillStyle = '#a43a2c';
+      ctx.strokeStyle = '#552107';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(131.5, 160.2, 2.6 + blow * 1.0, 2.8 + blow * 1.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 8) Curious / Scruff surprised tiny "o" mouth
     const oAmt = Math.max(em.scruffAmount, em.curiousAmount * 0.85);
     if (oAmt > 0.25 && em.sleepAmount < 0.2) {
       const a = Math.min(1, (oAmt - 0.25) / 0.45);
@@ -1744,6 +2000,20 @@ export class DaFeiYuRenderer {
       exprKey = 'blink';
     } else if (em && (em.chinAmount > 0.25 || em.kneadAmount > 0.25 || em.groomAmount > 0.25)) {
       exprKey = 'shy';
+    } else if (em && (em.idleShowAmount ?? 0) > 0.35 && em.idleShowKind && em.idleShowKind !== 'none') {
+      const p = em.idleShowPhase ?? 0;
+      if (em.idleShowKind === 'trumpet') {
+        exprKey = Math.sin(p * 2.4) > -0.15 ? 'shy' : 'idle';
+      } else if (em.idleShowKind === 'starhold') {
+        exprKey = Math.sin(p * 2.1 - 0.5) > 0.25 ? 'happy' : 'shy';
+      } else if (em.idleShowKind === 'tea') {
+        const sipWave = Math.max(0, Math.sin(p * 1.25 - 0.65));
+        exprKey = sipWave > 0.35 ? 'shy' : isBlinking ? 'blink' : 'idle';
+      } else if (em.idleShowKind === 'knit') {
+        exprKey = isBlinking ? 'blink' : Math.sin(p * 0.9) > 0.72 ? 'shy' : 'idle';
+      } else {
+        exprKey = isBlinking ? 'blink' : 'idle';
+      }
     } else if (isHappy || this.moodTier === 2 || (em && (em.treatBlissAmt > 0.35 || em.stretchAmount > 0.35))) {
       exprKey = 'happy';
     } else if (this.moodTier === 1) {
@@ -1909,6 +2179,14 @@ export class DaFeiYuRenderer {
     }
 
     const maxMouseReach = resolveBigFishLayoutMetrics(layout).maxMouseReach;
+    const emShow = this.variant === 'twinkle' && !layout.privacyMode ? layout.emotion : undefined;
+    const idleShowAmt = emShow ? Math.max(0, Math.min(1, emShow.idleShowAmount ?? 0)) : 0;
+    const idleShowKind = emShow?.idleShowKind ?? 'none';
+
+    if (idleShowAmt > 0.02 && idleShowKind !== 'none') {
+      this.renderTwinkleIdleShowLayer(ctx, now, g, layout, shL, shR, emShow!, 'back');
+    }
+
     this.drawChubbyArm(
       ctx,
       shL.x,
@@ -1917,8 +2195,12 @@ export class DaFeiYuRenderer {
       this.leftHand.y,
       'left',
       this.leftHand.squash,
-      mouseMode ? maxMouseReach : 72,
+      mouseMode ? maxMouseReach : 76,
     );
+    if (idleShowAmt > 0.02 && idleShowKind === 'trumpet') {
+      // Trumpet sits cleanly between left supporting hand and right valve hand!
+      this.renderTwinkleIdleShowLayer(ctx, now, g, layout, shL, shR, emShow!, 'mid');
+    }
     this.drawChubbyArm(
       ctx,
       shR.x,
@@ -1927,10 +2209,14 @@ export class DaFeiYuRenderer {
       this.rightHand.y,
       'right',
       this.rightHand.squash,
-      mouseMode ? 86 : 72,
+      mouseMode ? 86 : 78,
     );
 
-    // 4) Particles (stars, sparkles, hearts, sleepy Zzz, sneeze puffs) + Twinkle emotion foreground FX
+    if (idleShowAmt > 0.02 && idleShowKind !== 'none') {
+      this.renderTwinkleIdleShowLayer(ctx, now, g, layout, shL, shR, emShow!, 'front');
+    }
+
+    // 4) Particles (stars, sparkles, hearts, sleepy Zzz, sneeze puffs, notes, bubbles) + Twinkle emotion foreground FX
     for (const p of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
@@ -1949,6 +2235,67 @@ export class DaFeiYuRenderer {
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'note') {
+        const sz = p.size ?? 16;
+        const hue = p.hue ?? 42;
+        ctx.font = `bold ${sz.toFixed(0)}px "Segoe UI", sans-serif`;
+        ctx.strokeStyle = 'rgba(110, 56, 18, 0.85)';
+        ctx.lineWidth = 3.0;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(p.glyph ?? '♪', p.x, p.y);
+        ctx.fillStyle = `hsl(${hue}, 92%, 68%)`;
+        ctx.fillText(p.glyph ?? '♪', p.x, p.y);
+      } else if (p.kind === 'bubble') {
+        const r = (p.size ?? 9) * (p.life < 0.14 ? 1.28 : 1);
+        const hue = p.hue ?? 200;
+        if (p.life < 0.14) {
+          // Delicate pop starburst lines right before vanishing
+          ctx.strokeStyle = `hsla(${hue}, 85%, 78%, ${(p.life / 0.14).toFixed(3)})`;
+          ctx.lineWidth = 1.5;
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(p.x + Math.cos(a) * (r * 0.65), p.y + Math.sin(a) * (r * 0.65));
+            ctx.lineTo(p.x + Math.cos(a) * (r * 1.15), p.y + Math.sin(a) * (r * 1.15));
+            ctx.stroke();
+          }
+        } else {
+          const bg = ctx.createRadialGradient(p.x - r * 0.3, p.y - r * 0.3, r * 0.1, p.x, p.y, r);
+          bg.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+          bg.addColorStop(0.55, `hsla(${hue}, 90%, 82%, 0.24)`);
+          bg.addColorStop(0.84, `hsla(${(hue + 95) % 360}, 92%, 75%, 0.48)`);
+          bg.addColorStop(1, `hsla(${(hue + 185) % 360}, 90%, 72%, 0.72)`);
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `hsla(${(hue + 40) % 360}, 85%, 86%, 0.78)`;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+          // Glossy crescent highlight
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.ellipse(p.x - r * 0.36, p.y - r * 0.34, r * 0.28, r * 0.14, -0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.kind === 'sparkle') {
+        const s = (p.size ?? 6) * (0.7 + 0.35 * Math.sin(now * 0.012 + (p.phase ?? 0)));
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = '#fff5b8';
+        ctx.strokeStyle = 'rgba(145, 84, 33, 0.55)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const rad = k % 2 === 0 ? s : s * 0.32;
+          const sx = Math.cos(a) * rad;
+          const sy = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
       } else {
@@ -2113,6 +2460,524 @@ export class DaFeiYuRenderer {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  /**
+   * Renders Twinkle Twinkle's 5 bespoke storybook 2D idle mini-shows with proper arm depth layering:
+   * - knit: crimson yarn ball + yarn thread + bamboo knitting needles + growing red-and-white Santa hat
+   * - trumpet: gleaming golden brass mini-trumpet with moving valves & musical notes
+   * - starhold: luminous plump golden 5-pointed star cradled warmly in both hands
+   * - tea: cozy steaming cream-and-terracotta star mug lifted for gentle sips
+   * - bubbles: pastel sky & gold star-ring bubble wand blowing iridescent bubbles
+   */
+  private renderTwinkleIdleShowLayer(
+    ctx: CanvasRenderingContext2D,
+    now: number,
+    g: ReturnType<DaFeiYuRenderer['computeGeom']>,
+    layout: DaFeiYuLayout,
+    shL: { x: number; y: number },
+    shR: { x: number; y: number },
+    em: SpritePetEmotionState,
+    layer: 'back' | 'mid' | 'front',
+  ): void {
+    const a = Math.max(0, Math.min(1, em.idleShowAmount ?? 0));
+    const kind = em.idleShowKind ?? 'none';
+    const p = em.idleShowPhase ?? 0;
+    if (a <= 0.01 || kind === 'none') return;
+
+    const midX = (shL.x + shR.x) * 0.5;
+    const midY = (shL.y + shR.y) * 0.5;
+    const popScale = 0.72 + 0.28 * a;
+
+    ctx.save();
+    ctx.globalAlpha *= a;
+
+    if (kind === 'knit') {
+      const yarnX = Math.max(34, g.charCenterX - 92);
+      const yarnY = Math.min(layout.kbCenterY + 6, shL.y + 42);
+      const workX = midX + 2;
+      const workY = midY + 20;
+      const cyc = p * 4.4;
+      const tug = Math.sin(cyc) * 2.8;
+      const stage = em.knitStage ?? 0;
+      const prog = Math.max(0, Math.min(1, em.knitProgress ?? 0));
+
+      if (layer === 'back') {
+        // 1) Cozy red wool yarn ball resting on left side of desk (faithful to 3D knitting cat!)
+        ctx.save();
+        ctx.translate(yarnX, yarnY);
+        ctx.scale(popScale, popScale);
+        // Contact shadow
+        ctx.fillStyle = 'rgba(42, 16, 20, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(0, 14.5, 19.5, 6.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const ballR = 17.5;
+        ctx.rotate(Math.sin(p * 1.45) * 0.22);
+        const yg = ctx.createRadialGradient(-5, -6, 2, 0, 0, ballR);
+        yg.addColorStop(0, '#f44a5c');
+        yg.addColorStop(0.55, '#cb1e35');
+        yg.addColorStop(1, '#780c1c');
+        ctx.fillStyle = yg;
+        ctx.strokeStyle = '#5c0a16';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, ballR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Criss-crossing wool yarn texture arcs inside clipped ball
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, ballR - 1, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.lineCap = 'round';
+        for (const [rot, col, lw] of [
+          [-0.45, 'rgba(255, 178, 188, 0.42)', 1.9],
+          [0.52, 'rgba(105, 10, 24, 0.42)', 2.1],
+          [1.25, 'rgba(255, 195, 202, 0.34)', 1.6],
+        ] as const) {
+          ctx.save();
+          ctx.rotate(rot);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = lw;
+          for (const dy of [-9, -3.5, 2, 7.5]) {
+            ctx.beginPath();
+            ctx.moveTo(-ballR - 2, dy);
+            ctx.quadraticCurveTo(0, dy + 4.5, ballR + 2, dy - 1);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+        ctx.restore();
+
+        // 2) Trailing red yarn strand curving naturally from yarn ball up to the knit hat
+        ctx.save();
+        ctx.strokeStyle = '#c81c33';
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(yarnX + 14 * popScale, yarnY + 4 * popScale);
+        ctx.quadraticCurveTo(
+          (yarnX + workX) * 0.5 - 6,
+          yarnY + 14 + tug * 0.7,
+          workX - 16,
+          workY + 6,
+        );
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 170, 182, 0.45)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.restore();
+
+        // 3) Bamboo knitting needles crossing cleanly behind the knit cap
+        const drawNeedle = (side: -1 | 1) => {
+          const swing = side < 0 ? Math.sin(cyc) * 0.08 : -Math.cos(cyc) * 0.08;
+          ctx.save();
+          ctx.translate(workX, workY + 2);
+          ctx.rotate((side < 0 ? 0.46 : -0.46) + swing);
+          ctx.scale(popScale, popScale);
+          const x0 = side * 38;
+          const x1 = -side * 24;
+          ctx.strokeStyle = '#7a471b';
+          ctx.lineWidth = 5.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x0, 0);
+          ctx.lineTo(x1, 0);
+          ctx.stroke();
+          ctx.strokeStyle = '#ebc587';
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.moveTo(x0, 0);
+          ctx.lineTo(x1, 0);
+          ctx.stroke();
+          // Cute crimson wooden stopper bead on outer needle end
+          ctx.fillStyle = '#e23347';
+          ctx.strokeStyle = '#68101c';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x0, 0, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawNeedle(-1);
+        drawNeedle(1);
+      } else if (layer === 'front') {
+        // 4) Growing red-and-white plush knitted Santa hat held right between Twinkle's hands!
+        const visualGrow = Math.max(0.28, Math.min(1, 0.28 + prog * 0.72 + stage * 0.14));
+        const knitBob = Math.sin(cyc) * 1.6;
+        ctx.save();
+        ctx.translate(workX, workY + 4 + knitBob);
+        ctx.scale(popScale, popScale);
+
+        // Velvet crimson knit body growing smoothly with cumulative progress
+        const bodyH = 12 + visualGrow * 16;
+        const bodyGrad = ctx.createLinearGradient(-16, -bodyH, 18, 6);
+        bodyGrad.addColorStop(0, '#f03e52');
+        bodyGrad.addColorStop(0.55, '#cf1e34');
+        bodyGrad.addColorStop(1, '#841022');
+        ctx.fillStyle = bodyGrad;
+        ctx.strokeStyle = '#5c0a16';
+        ctx.lineWidth = 1.9;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-17, 1);
+        ctx.bezierCurveTo(-15, -bodyH * 0.72, -3, -bodyH * 1.05, 8, -bodyH * 0.88);
+        if (visualGrow > 0.62) {
+          // Cute drooping Santa cone tail
+          ctx.bezierCurveTo(18, -bodyH * 0.72, 23, -bodyH * 0.32, 24, -bodyH * 0.14);
+          ctx.bezierCurveTo(18, -bodyH * 0.25, 16, -bodyH * 0.35, 11, -bodyH * 0.28);
+          ctx.lineTo(17, 1);
+        } else {
+          ctx.bezierCurveTo(14, -bodyH * 0.65, 16, -bodyH * 0.28, 17, 1);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Cozy knit V-stitch horizontal ribbing lines
+        ctx.strokeStyle = 'rgba(255, 195, 202, 0.36)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(-11, -4);
+        ctx.quadraticCurveTo(0, -6.5, 11, -4);
+        if (bodyH > 18) {
+          ctx.moveTo(-8, -11);
+          ctx.quadraticCurveTo(1, -13.5, 9, -10.5);
+        }
+        ctx.stroke();
+
+        // Fluffy white pom-pom once hat approaches completion (stage >= 2)
+        if (visualGrow > 0.74) {
+          ctx.fillStyle = '#fffdf8';
+          ctx.strokeStyle = '#8b7f8c';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(25, -bodyH * 0.10, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Pillowy cream-white ribbed cuff at the bottom of the knit work
+        const cuffG = ctx.createLinearGradient(0, -4, 0, 9);
+        cuffG.addColorStop(0, '#fffdf9');
+        cuffG.addColorStop(0.65, '#f1ebe4');
+        cuffG.addColorStop(1, '#cfc5ce');
+        ctx.fillStyle = cuffG;
+        ctx.strokeStyle = '#8b7f8c';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.roundRect(-19, -2.5, 38, 10.5, 5.2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Tiny rib stitch notches on cuff
+        ctx.strokeStyle = 'rgba(139, 127, 140, 0.42)';
+        ctx.lineWidth = 1.1;
+        for (const rx of [-11, -4, 3, 10]) {
+          ctx.beginPath();
+          ctx.moveTo(rx, -1);
+          ctx.lineTo(rx, 6.2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else if (kind === 'trumpet' && layer === 'mid') {
+      // Classic POP MART Twinkle Twinkle golden brass mini-trumpet!
+      const mouthPt = g.spritePointToWorld(0.587, 0.577);
+      const sway = Math.sin(p * 3.6) * 0.08;
+      const blowPulse = 1 + Math.max(0, Math.sin(p * 4.8)) * 0.045;
+      ctx.save();
+      ctx.translate(mouthPt.x + 2, mouthPt.y + 1);
+      ctx.rotate(-0.22 + sway);
+      ctx.scale(popScale * blowPulse, popScale);
+
+      const brassGrad = ctx.createLinearGradient(0, -14, 0, 14);
+      brassGrad.addColorStop(0, '#fff2a6');
+      brassGrad.addColorStop(0.38, '#f6c23e');
+      brassGrad.addColorStop(0.78, '#d98a1c');
+      brassGrad.addColorStop(1, '#9e560d');
+
+      // Lower loop tube under valves
+      ctx.strokeStyle = '#7a4414';
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.roundRect(14, 2, 24, 9.5, 4.5);
+      ctx.stroke();
+      ctx.strokeStyle = '#ebb031';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Main trumpet body & gracefully flared bell
+      ctx.fillStyle = brassGrad;
+      ctx.strokeStyle = '#7a4414';
+      ctx.lineWidth = 2.0;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -2.8);
+      ctx.lineTo(36, -3.5);
+      ctx.quadraticCurveTo(47, -4.5, 55, -14.5);
+      ctx.lineTo(58, -14.5);
+      ctx.quadraticCurveTo(60, 0, 58, 14.5);
+      ctx.lineTo(55, 14.5);
+      ctx.quadraticCurveTo(47, 4.5, 36, 3.5);
+      ctx.lineTo(0, 2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Mouthpiece cup
+      ctx.fillStyle = '#ffe588';
+      ctx.beginPath();
+      ctx.roundRect(-2, -4.2, 5.5, 8.4, 2.2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Warm shaded bell interior ellipse
+      ctx.fillStyle = '#994c10';
+      ctx.strokeStyle = '#6b370d';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(57.2, 0, 3.4, 13.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 tiny golden valves popping rhythmically as Twinkle plays!
+      for (let vi = 0; vi < 3; vi++) {
+        const vx = 20 + vi * 5.8;
+        const press = Math.max(0, Math.sin(p * 10 + vi * 2.1)) * 2.4;
+        ctx.fillStyle = '#f8cb4b';
+        ctx.strokeStyle = '#7a4414';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(vx - 1.8, -10.5 + press, 3.6, 8.2 - press, 1.4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff6c7';
+        ctx.beginPath();
+        ctx.arc(vx, -10.8 + press, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Gleaming top highlight along brass bell
+      ctx.strokeStyle = 'rgba(255, 253, 232, 0.85)';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8, -1.6);
+      ctx.lineTo(35, -2.0);
+      ctx.quadraticCurveTo(46, -3.5, 52.5, -10.5);
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'starhold') {
+      const bob = Math.sin(p * 2.8) * 3.5;
+      const toss = Math.max(0, Math.sin(p * 2.1 - 0.5)) * 10.5;
+      const sx = midX + 2;
+      const sy = midY + 10 + bob - toss;
+      const pulse = 1 + Math.sin(p * 4.2) * 0.06;
+
+      if (layer === 'back') {
+        // Soft warm golden radiance behind hands & star
+        const auraR = 46 * pulse * popScale;
+        const aura = ctx.createRadialGradient(sx, sy, 4, sx, sy, auraR);
+        aura.addColorStop(0, 'rgba(255, 244, 168, 0.72)');
+        aura.addColorStop(0.5, 'rgba(255, 215, 86, 0.32)');
+        aura.addColorStop(1, 'rgba(255, 200, 60, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(sx, sy, auraR, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (layer === 'front') {
+        // Plump storybook glowing 5-pointed mini star nestled in Twinkle's hands!
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.sin(p * 2.4) * 0.14);
+        ctx.scale(popScale * pulse, popScale * pulse);
+
+        const starG = ctx.createRadialGradient(-4, -5, 2, 0, 0, 23);
+        starG.addColorStop(0, '#fffce0');
+        starG.addColorStop(0.45, '#ffe066');
+        starG.addColorStop(0.85, '#f2ad2e');
+        starG.addColorStop(1, '#d9881d');
+
+        const outerR = 20.5;
+        const innerR = 11.4;
+        ctx.fillStyle = starG;
+        ctx.strokeStyle = '#915421';
+        ctx.lineWidth = 2.1;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2 - Math.PI / 2;
+          const r = i % 2 === 0 ? outerR : innerR;
+          const px = Math.cos(ang) * r;
+          const py = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Warm glossy inner highlight dot
+        ctx.fillStyle = 'rgba(255, 255, 245, 0.82)';
+        ctx.beginPath();
+        ctx.ellipse(-4.5, -5.8, 4.2, 2.4, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny dreamy blush cheeks on the mini star
+        ctx.fillStyle = 'rgba(255, 130, 118, 0.45)';
+        ctx.beginPath();
+        ctx.arc(-5.6, 2.4, 2.2, 0, Math.PI * 2);
+        ctx.arc(5.6, 2.4, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (kind === 'tea') {
+      const sipWave = Math.max(0, Math.sin(p * 1.25 - 0.65));
+      const sipSmooth = sipWave * sipWave * (3 - 2 * sipWave);
+      const mouthPt = g.spritePointToWorld(0.587, 0.577);
+      const restX = midX + 2;
+      const restY = midY + 15;
+      const mugX = restX + (mouthPt.x - restX) * sipSmooth * 0.72;
+      const mugY = restY + (mouthPt.y + 12 - restY) * sipSmooth;
+      const mugTilt = -0.22 * sipSmooth + Math.sin(p * 1.8) * 0.03;
+
+      if (layer === 'front') {
+        ctx.save();
+        ctx.translate(mugX, mugY);
+        ctx.rotate(mugTilt);
+        ctx.scale(popScale, popScale);
+
+        // Right-side ceramic handle
+        ctx.strokeStyle = '#8a4f24';
+        ctx.lineWidth = 6.2;
+        ctx.beginPath();
+        ctx.arc(16, 1, 7.5, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.stroke();
+        ctx.strokeStyle = '#fff5e4';
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
+
+        // Warm cream ceramic mug body
+        const mugG = ctx.createLinearGradient(-16, -14, 16, 16);
+        mugG.addColorStop(0, '#fffbf2');
+        mugG.addColorStop(0.6, '#f6e8d4');
+        mugG.addColorStop(1, '#dfc8ad');
+        ctx.fillStyle = mugG;
+        ctx.strokeStyle = '#8a4f24';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.roundRect(-16, -13, 32, 28, [4, 4, 11, 11]);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cozy terracotta-caramel belly band + cute tiny star print
+        ctx.fillStyle = '#e58e58';
+        ctx.fillRect(-15, -3.5, 30, 10.5);
+        ctx.fillStyle = '#ffe57a';
+        ctx.strokeStyle = '#915421';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
+          const r = k % 2 === 0 ? 4.8 : 2.3;
+          const sx = Math.cos(ang) * r;
+          const sy = 1.8 + Math.sin(ang) * r;
+          if (k === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Hot milk-tea / cocoa surface inside cup rim
+        ctx.fillStyle = '#a85f34';
+        ctx.strokeStyle = '#8a4f24';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.ellipse(0, -12.2, 15.2, 4.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 236, 212, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(-4, -12.6, 5.2, 1.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3 gentle curling white steam wisps drifting upward
+        ctx.lineCap = 'round';
+        for (let si = 0; si < 3; si++) {
+          const phase = (p * 1.35 + si * 0.34) % 1;
+          const steamAlpha = Math.sin(phase * Math.PI) * 0.72;
+          const sx0 = (si - 1) * 7.5;
+          const sy0 = -17 - phase * 18;
+          const swayS = Math.sin(p * 3.8 + si * 2.1) * 3.5;
+          ctx.strokeStyle = `rgba(255, 252, 246, ${steamAlpha.toFixed(3)})`;
+          ctx.lineWidth = 2.0 - phase * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(sx0, sy0 + 8);
+          ctx.quadraticCurveTo(sx0 + swayS, sy0 + 2, sx0 - swayS * 0.6, sy0 - 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else if (kind === 'bubbles' && layer === 'front') {
+      // Cute pastel-sky & golden star-ring bubble wand held cleanly in right hand!
+      const hx = this.rightHand.x;
+      const hy = this.rightHand.y;
+      const tilt = -0.34 + Math.sin(p * 2.5) * 0.09;
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(tilt);
+      ctx.scale(popScale, popScale);
+
+      // Pastel sky wand handle sticking out above right paw
+      ctx.strokeStyle = '#3b6d94';
+      ctx.lineWidth = 5.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.lineTo(0, -18);
+      ctx.stroke();
+      ctx.strokeStyle = '#7ec8f4';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Golden star-shaped bubble hoop with shimmering iridescent soap film
+      ctx.translate(0, -27);
+      const filmG = ctx.createRadialGradient(-2, -2, 1, 0, 0, 10);
+      filmG.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      filmG.addColorStop(0.55, 'rgba(182, 232, 255, 0.42)');
+      filmG.addColorStop(1, 'rgba(255, 192, 234, 0.56)');
+      ctx.fillStyle = filmG;
+      ctx.strokeStyle = '#915421';
+      ctx.lineWidth = 4.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
+        const r = k % 2 === 0 ? 11.2 : 6.2;
+        const px = Math.cos(ang) * r;
+        const py = Math.sin(ang) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd95e';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   private drawWhaleTail(
@@ -2638,12 +3503,16 @@ export class DaFeiYuRenderer {
     ctx.restore();
   }
 
-  /** Returns the world-space crown anchor on her maid headdress during normal desk mode (for 1% Golden Crown). */
+  /** Returns the world-space crown anchor on her maid headdress (or Twinkle's hood crown) during normal desk mode. */
   public getDesktopCrownAnchor(
     now: number,
     layout: DaFeiYuLayout,
   ): { x: number; y: number; tilt: number } {
     const g = this.computeGeom(now, layout);
+    if (this.variant === 'twinkle') {
+      const pt = g.spritePointToWorld(0.535, 0.255);
+      return { x: pt.x, y: pt.y, tilt: this.bodyTilt + 0.20 };
+    }
     const pt = g.spritePointToWorld(0.50, 0.165);
     return { x: pt.x, y: pt.y, tilt: this.bodyTilt };
   }

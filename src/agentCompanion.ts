@@ -13,7 +13,14 @@ export type AgentActionKind =
   | 'curious'
   | 'sleep'
   | 'wake'
-  | 'tail_pat';
+  | 'tail_pat'
+  | 'knit'
+  | 'trumpet'
+  | 'starhold'
+  | 'tea'
+  | 'bubbles'
+  | 'idle_random'
+  | 'toggle_santa_hat';
 
 export interface AgentCompanionEvent {
   kind: 'status' | 'action' | 'bubble';
@@ -45,6 +52,10 @@ export interface AgentCompanionTarget {
   triggerDizzyDemo?(duration?: number): void;
   triggerWakeDemo?(): void;
   triggerTailPatDemo?(): void;
+  triggerTwinkleIdleShow?(
+    kind: 'knit' | 'trumpet' | 'starhold' | 'tea' | 'bubbles' | 'random',
+    durationMs?: number,
+  ): string;
 }
 
 // Full-keyboard coding key pools split by left/right paw for natural randomized alternation
@@ -164,6 +175,7 @@ export interface AgentCompanionOptions {
   /** Returns true when pet is busy in an exclusive activity (e.g. fishing / treat feeding) — keeps status bubble visible while pausing virtual typing & disruptive pet actions. */
   isTypingBlocked?: () => boolean;
   onLayoutChange?: () => void;
+  onToggleSantaHat?: () => void;
 }
 
 export class AgentCompanionController {
@@ -173,6 +185,7 @@ export class AgentCompanionController {
   private readonly allowSound: () => boolean;
   private readonly isTypingBlocked?: () => boolean;
   private readonly onLayoutChange?: () => void;
+  private readonly onToggleSantaHat?: () => void;
 
   private activeStatus: AgentStatusKind = 'idle';
   private privacyPaused = false;
@@ -205,6 +218,7 @@ export class AgentCompanionController {
     this.allowSound = opts.allowSound;
     this.isTypingBlocked = opts.isTypingBlocked;
     this.onLayoutChange = opts.onLayoutChange;
+    this.onToggleSantaHat = opts.onToggleSantaHat;
   }
 
   /** Re-sync synthetic typing immediately when entering/leaving fishing or treat feeding. */
@@ -287,7 +301,16 @@ export class AgentCompanionController {
       if (ev.text) {
         this.showBubble(sessionKey, displayLabel, ev.text, 'info', 'idle', false, ttl);
       }
-      if (!this.privacyPaused && ev.sound && this.allowSound()) {
+      const isIdleShowAction = [
+        'knit',
+        'trumpet',
+        'starhold',
+        'tea',
+        'bubbles',
+        'idle_random',
+        'toggle_santa_hat',
+      ].includes(ev.action.toLowerCase());
+      if (!this.privacyPaused && ev.sound && !isIdleShowAction && this.allowSound()) {
         this.playNoticeThrottled(ev.action === 'angry' ? 'error' : 'done');
       }
       this.syncTyping();
@@ -466,6 +489,19 @@ export class AgentCompanionController {
           target.onKeyDown(0x0d, false);
           window.setTimeout(() => target.onKeyUp(0x0d), 140);
         }
+        break;
+      case 'knit':
+      case 'trumpet':
+      case 'starhold':
+      case 'tea':
+      case 'bubbles':
+        target.triggerTwinkleIdleShow?.(action.toLowerCase() as 'knit' | 'trumpet' | 'starhold' | 'tea' | 'bubbles');
+        break;
+      case 'idle_random':
+        target.triggerTwinkleIdleShow?.('random');
+        break;
+      case 'toggle_santa_hat':
+        this.onToggleSantaHat?.();
         break;
     }
   }
